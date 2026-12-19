@@ -190,18 +190,19 @@ else:
         register_panel()
 
 # --------------------------------------------------
-# FIRST-TIME SETUP
+# FIRST-TIME SETUP (ADMINS ONLY)
 # --------------------------------------------------
 
-with st.expander("First-time setup"):
-    st.markdown(
-        """
-        1. Configure your environment variables.
-        2. Add your Groq API key.
-        3. Set a strong administrator password.
-        4. Install dependencies using requirements.txt.
-        5. Deploy the application.
-        6. The first run creates the administrator account
-           if BOOTSTRAP_ADMIN_PASSWORD is configured.
-        """
-    )
+if user and user.get("role") in ("admin", "super_admin"):
+    with st.expander("First-time setup", expanded=False):
+        st.markdown(
+            """
+            1. Configure your environment variables.
+            2. Add your Groq API key.
+            3. Set a strong administrator password.
+            4. Install dependencies using requirements.txt.
+            5. Deploy the application.
+            6. The first run creates the administrator account
+               if BOOTSTRAP_ADMIN_PASSWORD is configured.
+            """
+        )
