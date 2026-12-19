@@ -1,4 +1,5 @@
 import streamlit as st
+from urllib.parse import quote_plus
 
 from config import GROQ_API_KEY, get_setting
 from database import init_db
@@ -41,6 +42,54 @@ LANG_META = {
         "lh": "1.9",
     },
 }
+
+# --------------------------------------------------
+# KPK TEXTBOOK LINKS (Classes 5-10)
+# Direct links below were verified. For anything not listed, a search
+# link is generated automatically so no link is ever guessed.
+# To add a link: put ("Subject", "https://...") in the class list.
+# --------------------------------------------------
+
+OFFICIAL_TBB_URL = "https://kpese.gov.pk/textbook-board-tbb/"
+TALEEM360_KPK = "https://www.taleem360.com/categories/text-books-kpk"
+USTAD360_KPK = "https://ustad360.com/?p=340"
+
+KPK_CLASSES = [5, 6, 7, 8, 9, 10]
+
+# class -> list of (label, url)
+TEXTBOOK_LINKS = {
+    5: [
+        ("English", "https://www.taleem360.com/5th-class-english-kpk-text-book-pdf-2qy"),
+        ("General Science", "https://www.taleem360.com/class-5th-general-science-kpk-text-book-pdf-xak"),
+        ("Mathematics", "https://www.taleem360.com/5th-class-maths-kpk-board-text-book-pdf-jcg"),
+        ("Urdu", "https://www.taleem360.com/class-5-urdu-kpk-board-text-book-pdf-snb"),
+        ("Pashto", "https://www.taleem360.com/class-5th-pashto-kpk-text-book-pdf-xij"),
+    ],
+    6: [
+        (
+            "All Class 6 books (History, Maths, Islamiat, Urdu...)",
+            "https://www.taleem360.com/books/explore?author=KPTBB&page=2",
+        ),
+    ],
+    7: [],
+    8: [],
+    9: [
+        ("General Science", "https://www.ilmkidunya.com/9th-class/books/general_science-kpk-board"),
+    ],
+    10: [
+        ("Mathematics", "https://www.ilmkidunya.com/10th-class/books/math-kpk-board"),
+        ("Chemistry", "https://www.ilmkidunya.com/10th-class/books/chemistry-kpk-board"),
+        ("English", "https://www.ilmkidunya.com/10th-class/books/english-kpk-board"),
+        ("Physics", "https://www.ilmkidunya.com/10th-class/books/physics-kpk-board"),
+    ],
+}
+
+
+def textbook_search_url(class_no, subject=""):
+    """Always-valid fallback: a web search for the KPTBB book."""
+    query = f"KPK KPTBB class {class_no} {subject} textbook pdf".replace("  ", " ")
+    return "https://www.google.com/search?q=" + quote_plus(query)
+
 
 # Language and learning mode are no longer chosen on the Home page.
 # Defaults are kept so the other pages that read them keep working.
@@ -489,6 +538,35 @@ def register_panel():
                 st.rerun()
 
 # --------------------------------------------------
+# TEXTBOOK LINKS PANEL
+# --------------------------------------------------
+
+def textbook_panel():
+    with st.expander("📚 KPK Textbooks (Class 5–10)", expanded=False):
+        sel_class = st.selectbox(
+            "Class",
+            KPK_CLASSES,
+            format_func=lambda c: f"Class {c}",
+            key="textbook_class",
+        )
+
+        links = TEXTBOOK_LINKS.get(sel_class, [])
+        if links:
+            for label, url in links:
+                st.markdown(f"- [{label}]({url})")
+        else:
+            st.info("Direct links for this class are not added yet.")
+
+        st.markdown(
+            f"- [Search all Class {sel_class} books]"
+            f"({textbook_search_url(sel_class)})"
+        )
+        st.markdown(
+            f"**More sources:** [Official KPK Textbook Board]({OFFICIAL_TBB_URL}) · "
+            f"[Taleem360]({TALEEM360_KPK}) · [Ustad360]({USTAD360_KPK})"
+        )
+
+# --------------------------------------------------
 # MAIN APPLICATION
 # --------------------------------------------------
 
@@ -543,6 +621,9 @@ if user:
             """,
             unsafe_allow_html=True,
         )
+
+    st.write("")
+    textbook_panel()
 
     if st.button("Sign out"):
         st.session_state.pop("user", None)
