@@ -2,16 +2,14 @@ import os
 import uuid
 import streamlit as st
 from pathlib import Path
-from auth import require_roles, create_user, ROLES
+from auth import create_user, ROLES
+from theme import setup_page, page_header
 from database import get_db, utc_now, log_action
 from config import RESOURCE_DIR, MAX_UPLOAD_MB
 from utils import validate_pdf_upload, safe_filename
 
-st.set_page_config(page_title="Admin Panel", page_icon="⚙️", layout="wide")
-from ui_theme import apply_theme
-apply_theme()
-admin = require_roles("admin", "super_admin", "reviewer")
-st.title("Administration")
+admin = setup_page("Admin Panel", "🛠️", roles=("admin", "super_admin", "reviewer"))
+page_header("Administration", "Manage the job catalogue, resources, users and reviews.")
 
 if admin["role"] == "reviewer":
     tabs = st.tabs(["Review resources", "Review questions"])

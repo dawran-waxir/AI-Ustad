@@ -1,13 +1,10 @@
 import streamlit as st
-from auth import require_login
+from theme import setup_page, page_header
 from database import get_db
 from ai_service import chat
 
-st.set_page_config(page_title="Job Preparation", page_icon="🎯", layout="wide")
-from ui_theme import apply_theme
-apply_theme()
-user = require_login()
-st.title("Government Job Preparation")
+user = setup_page("Job Preparation", "🎯")
+page_header("Government Job Preparation", "Choose a category, organisation, post and syllabus, then study topic by topic.")
 
 with get_db() as conn:
     categories = conn.execute("SELECT * FROM job_categories WHERE active=1 ORDER BY name").fetchall()

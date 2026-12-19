@@ -1,13 +1,10 @@
 import streamlit as st
-from auth import require_login
+from theme import setup_page, page_header
 from database import get_db
 from quiz_service import get_attempt_history
 
-st.set_page_config(page_title="My Progress", page_icon="📈", layout="wide")
-from ui_theme import apply_theme
-apply_theme()
-user = require_login()
-st.title("My Learning Progress")
+user = setup_page("Analytics", "📈")
+page_header("My Learning Progress", "Your quiz history and scores over time.")
 
 attempts = get_attempt_history(user["id"])
 if not attempts:

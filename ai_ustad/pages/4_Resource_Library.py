@@ -1,14 +1,10 @@
 import streamlit as st
 from pathlib import Path
-from auth import require_login
+from theme import setup_page, page_header
 from database import get_db
 
-st.set_page_config(page_title="Resource Library", page_icon="📚", layout="wide")
-from ui_theme import apply_theme
-apply_theme()
-user = require_login()
-st.title("Past Papers and Preparation Resource Library")
-st.caption("Only published resources are shown to learners. Official status must be verified by an authorised reviewer.")
+user = setup_page("My Library", "📚")
+page_header("Past Papers and Preparation Resource Library", "Only published resources are shown to learners. Official status must be verified by an authorised reviewer.")
 
 with get_db() as conn:
     rows = conn.execute("""

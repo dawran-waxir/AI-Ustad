@@ -4,6 +4,19 @@ A modular Streamlit MVP based on **AI Ustad PRD v2.1**. It provides a configurab
 
 > AI Ustad is an independent study tool. It is not affiliated with ETEA, FPSC, KPPSC, NTS or any government department. AI-generated questions are practice questions, not official or guaranteed exam questions.
 
+## 0. Design system (dark-blue glass UI)
+
+The interface follows the AI Ustad reference design: deep-blue gradient canvas, glass panels, left sidebar, top search bar, and a dashboard with action cards, recent activity and a learning-progress ring with daily bars.
+
+- `assets/theme.css` — all colours, glass panels, buttons, inputs and dashboard components. Edit this file to retune the look.
+- `theme.py` — shared shell (`setup_page`) used by every page: sidebar navigation, top bar (search, updates, settings, profile) and login/role checks.
+- `ui_art.py` — logo, hero illustration, icons and the HTML blocks (pure Python, no Streamlit).
+- `dashboard_service.py` — recent activity, weekly quiz progress and the top-bar search.
+- `.streamlit/config.toml` — dark base theme and hides Streamlit's default page list (the custom sidebar replaces it).
+- Pages: Home (sign-in), Dashboard, My Library, AI Tools (PDF tutor + summaries), Job Prep, Quizzes, Analytics, Admin (staff only), Settings.
+
+Check the data helpers with `python tests_design.py` (no Streamlit needed).
+
 ## 1. Features in this MVP
 
 - Learner registration and sign-in with bcrypt password hashing.
@@ -17,6 +30,8 @@ A modular Streamlit MVP based on **AI Ustad PRD v2.1**. It provides a configurab
 - Admin resource upload for ETEA and other agency past papers, guides, books, notes, solved papers and syllabi.
 - Draft/review/publish workflow and public learner resource library.
 - Basic audit log for key administrative actions.
+- Dashboard with recent activity, quiz-score progress ring and daily bars, plus global search.
+- PDF summaries (key points, short or detailed) in English, Urdu or Pashto.
 
 ## 2. Requirements
 

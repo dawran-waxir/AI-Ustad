@@ -1,15 +1,12 @@
 import random
 import streamlit as st
-from auth import require_login
+from theme import setup_page, page_header
 from database import get_db
 from ai_service import generate_mcqs
 from quiz_service import save_questions, create_quiz, get_user_quizzes, get_quiz_questions, submit_attempt
 
-st.set_page_config(page_title="Quiz Center", page_icon="📝", layout="wide")
-from ui_theme import apply_theme
-apply_theme()
-user = require_login()
-st.title("Quiz and Mock Test Center")
+user = setup_page("Quizzes", "📝")
+page_header("Quiz and Mock Test Center", "Generate practice questions, take saved quizzes and review your answers.")
 
 tab1, tab2, tab3 = st.tabs(["Generate a quiz", "My saved quizzes", "Question bank"])
 
