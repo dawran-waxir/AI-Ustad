@@ -1,6 +1,6 @@
 import os
 import streamlit as st
-from config import (GROQ_API_KEY, BOOTSTRAP_ADMIN_USERNAME, BOOTSTRAP_ADMIN_PASSWORD, BOOTSTRAP_ADMIN_EMAIL)
+from config import GROQ_API_KEY, get_setting
 from database import init_db, get_db
 from auth import authenticate, bootstrap_admin, create_user
 from database import utc_now
