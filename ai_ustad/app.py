@@ -5,14 +5,37 @@ from database import init_db
 from auth import authenticate, bootstrap_admin, create_user
 
 # --------------------------------------------------
-# PAGE CONFIGURATION
-# --------------------------------------------------
+# PAGE 
+def register_panel():
+    st.subheader("Create learner account")
 
-st.set_page_config(
-    page_title="AI Ustad",
-    page_icon="📘",
-    layout="wide",
-)
+    with st.form("register_form"):
+        username = st.text_input("Username (at least 3 characters)")
+        email = st.text_input("Email (optional)")
+        password = st.text_input(
+            "Password (at least 10 characters)",
+            type="password",
+        )
+        confirm = st.text_input("Confirm password", type="password")
+        submitted = st.form_submit_button(
+            "Create account",
+            use_container_width=True,
+        )
+
+    if submitted:
+        if password != confirm:
+            st.error("Passwords do not match.")
+        else:
+            try:
+                create_user(
+                    username.strip(),
+                    password,
+                    email.strip(),
+                    "learner",
+                )
+                st.success("Account created. You can now sign in.")
+            except Exception as exc:
+                st.error(str(exc))
 
 # Per-language display settings (direction, alignment, fonts, size).
 LANG_META = {
