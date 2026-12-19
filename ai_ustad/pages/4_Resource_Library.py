@@ -4,6 +4,8 @@ from auth import require_login
 from database import get_db
 
 st.set_page_config(page_title="Resource Library", page_icon="📚", layout="wide")
+from ui_theme import apply_theme
+apply_theme()
 user = require_login()
 st.title("Past Papers and Preparation Resource Library")
 st.caption("Only published resources are shown to learners. Official status must be verified by an authorised reviewer.")

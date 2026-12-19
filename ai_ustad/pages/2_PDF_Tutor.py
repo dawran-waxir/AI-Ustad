@@ -9,6 +9,8 @@ from utils import validate_pdf_upload, safe_filename
 from ai_service import tutor_answer
 
 st.set_page_config(page_title="PDF AI Tutor", page_icon="📄", layout="wide")
+from ui_theme import apply_theme
+apply_theme()
 user = require_login()
 st.title("PDF AI Tutor")
 st.caption("Upload your own study PDF and ask questions grounded in its extracted text.")
