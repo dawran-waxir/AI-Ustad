@@ -65,6 +65,8 @@ def normalize_role(role):
         return "student"
     if role == "super_admin":
         return "admin"
+    if role == "reviewer":
+        return "teacher"
     return role
 
 
@@ -478,7 +480,7 @@ def register_panel():
             except Exception as exc:
                 st.error(str(exc))
             else:
-                # Send the learner straight to the Sign in view.
+                # Send the new user straight to the Sign in view.
                 st.session_state["auth_view_next"] = "Sign in"
                 st.session_state["prefill_username"] = username.strip()
                 st.session_state["flash"] = (
