@@ -1,53 +1,108 @@
+import sqlite3
 import bcrypt
 import streamlit as st
 from database import get_db, utc_now
 
 ROLES = ("learner", "reviewer", "admin", "super_admin")
+MIN_PASSWORD_LEN = 10
+
 
 def hash_password(password: str) -> str:
     return bcrypt.hashpw(password.encode("utf-8"), bcrypt.gensalt()).decode("utf-8")
 
+
 def verify_password(password: str, password_hash: str) -> bool:
+    if not password or not password_hash:
+        return False
     try:
-        return bcrypt.checkpw(password.encode("utf-8"), password_hash.encode("utf-8"))
+        return bcrypt.checkpw(
+            password.encode("utf-8"),
+            password_hash.encode("utf-8"),
+        )
     except (ValueError, TypeError):
         return False
 
-def create_user(username, password, email="", role="learner"):
-    username = username.strip()
-    if len(username) < 3 or len(password) < 10:
-        raise ValueError("Username must have at least 3 characters and password at least 10.")
+
+def create_user(
+    username: str,
+    password: str,
+    email: str = "",
+    role: str = "learner",
+    preferred_language: str = "English",
+):
+    clean_username = (username or "").strip()
+    clean_email = (email or "").strip()
+    clean_lang = (
+        preferred_language
+        if preferred_language in ("English", "Urdu", "Pashto")
+        else "English"
+    )
+
+    if len(clean_username) < 3:
+        raise ValueError("Username must have at least 3 characters.")
+    if not password or len(password) < MIN_PASSWORD_LEN:
+        raise ValueError(
+            f"Password must have at least {MIN_PASSWORD_LEN} characters."
+        )
     if role not in ROLES:
         raise ValueError("Invalid role.")
-    with get_db() as conn:
-        conn.execute(
-            "INSERT INTO users(username,email,password_hash,role,created_at) VALUES (?,?,?,?,?)",
-            (username, email.strip(), hash_password(password), role, utc_now())
-        )
 
-def authenticate(username, password):
+    password_hash = hash_password(password)
+
+    try:
+        with get_db() as conn:
+            conn.execute(
+                """
+                INSERT INTO users(
+                    username, email, password_hash, role, preferred_language, created_at
+                )
+                VALUES (?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    clean_username,
+                    clean_email,
+                    password_hash,
+                    role,
+                    clean_lang,
+                    utc_now(),
+                ),
+            )
+    except sqlite3.IntegrityError as exc:
+        raise ValueError("That username is already taken.") from exc
+
+
+def authenticate(username: str, password: str):
+    clean_username = (username or "").strip()
+    if not clean_username or not password:
+        return None
     with get_db() as conn:
         row = conn.execute(
-            "SELECT * FROM users WHERE username=? AND is_active=1", (username.strip(),)
+            "SELECT * FROM users WHERE username=? AND is_active=1",
+            (clean_username,),
         ).fetchone()
     if row and verify_password(password, row["password_hash"]):
         return dict(row)
     return None
 
-def bootstrap_admin(username, password, email):
+
+def bootstrap_admin(username: str, password: str, email: str):
     if not username or not password:
         return
     with get_db() as conn:
-        exists = conn.execute("SELECT id FROM users WHERE role='super_admin' LIMIT 1").fetchone()
+        exists = conn.execute(
+            "SELECT id FROM users WHERE role='super_admin' LIMIT 1"
+        ).fetchone()
     if not exists:
         try:
             create_user(username, password, email, "super_admin")
         except Exception:
-            # Do not crash startup; the administrator can be created from the setup instructions.
+            # Do not crash startup; admin can still be created per setup docs.
             pass
+
 
 def current_user():
     return st.session_state.get("user")
+
 
 def require_login():
     user = current_user()
@@ -55,6 +110,7 @@ def require_login():
         st.warning("Please sign in from the Home page.")
         st.stop()
     return user
+
 
 def require_roles(*roles):
     user = require_login()
