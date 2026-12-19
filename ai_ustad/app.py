@@ -1,354 +1,469 @@
-import hashlib
-import hmac
-import io
-import os
-import secrets
-import sqlite3
-import time
-
+import uuid
 import streamlit as st
+from auth import require_roles, create_user
+from database import get_db, utc_now, log_action
+from config import RESOURCE_DIR
+from utils import validate_pdf_upload, safe_filename
 
-# ---------------------------------------------------------------- config
-st.set_page_config(page_title="AI Ustad", page_icon="📘", layout="centered")
+st.set_page_config(page_title="Admin Panel", page_icon="⚙️", layout="wide")
 
-DB_PATH = "ai_ustad.db"
-MODEL = "claude-sonnet-4-6"
-SESSION_DAYS = 30
-TEAL, AMBER = "#0F6E56", "#EF9F27"
-
-SYSTEM_PROMPT = (
-    "You are AI Ustad, a friendly teacher for students of KPK classes 5 to 10. "
-    "Reply in the same language the student uses (Urdu, Pashto or English). "
-    "Explain simply, step by step, with short examples."
-)
-
-CLASSES = ["Class 5", "Class 6", "Class 7", "Class 8", "Class 9", "Class 10"]
-SUBJECTS = ["Mathematics", "Physics", "Chemistry", "Biology", "English", "Urdu", "Pashto", "Islamiat", "Computer Science"]
-ANSWER_LANGS = ["اردو", "پښتو", "English"]
-MODES = {
-    "Simple Explanation": "Explain simply with short examples.",
-    "Step by Step": "Solve and explain step by step.",
-    "Quiz Me": "After a short explanation, ask 3 quiz questions.",
-    "Exam Preparation": "Give exam-style answers and important points.",
-}
-
-# ---------------------------------------------------------------- styling
 st.markdown(
-    f"""
-<style>
-@import url('https://fonts.googleapis.com/css2?family=Noto+Naskh+Arabic:wght@400;600&display=swap');
-.stChatMessage p, .stChatMessage li, .stChatInput textarea {{
-    font-family: 'Noto Naskh Arabic', 'Segoe UI', sans-serif;
-    font-size: 1.2rem; line-height: 2;
-    unicode-bidi: plaintext; text-align: start;   /* auto RTL / LTR */
-}}
-.stButton>button {{ border-radius: 12px; }}
-.stButton>button[kind="primary"] {{ background:{TEAL}; border-color:{TEAL}; }}
-.brand {{ text-align:center; margin-top:2rem; }}
-.brand h1 {{ color:{TEAL}; margin-bottom:0; }}
-.brand p {{ color:#666; }}
-</style>
-""",
+    """
+    <style>
+      .block-container {
+        padding-bottom: 5.5rem;
+      }
+      [data-testid="stHeaderActionElements"] {
+        display: none;
+      }
+    </style>
+    """,
     unsafe_allow_html=True,
 )
 
-# ---------------------------------------------------------------- database
-def db():
-    conn = sqlite3.connect(DB_PATH, check_same_thread=False)
-    conn.row_factory = sqlite3.Row
-    return conn
+admin = require_roles("admin", "super_admin", "reviewer")
+st.title("Administration")
 
-
-@st.cache_resource
-def init_db():
-    c = db()
-    c.executescript(
-        """
-        CREATE TABLE IF NOT EXISTS users(
-            id INTEGER PRIMARY KEY, username TEXT UNIQUE, salt TEXT,
-            pw_hash TEXT, is_guest INTEGER DEFAULT 0);
-        CREATE TABLE IF NOT EXISTS sessions(
-            token TEXT PRIMARY KEY, user_id INTEGER, expires REAL);
-        CREATE TABLE IF NOT EXISTS chats(
-            id INTEGER PRIMARY KEY, user_id INTEGER, title TEXT, created REAL);
-        CREATE TABLE IF NOT EXISTS messages(
-            id INTEGER PRIMARY KEY, chat_id INTEGER, role TEXT,
-            content TEXT, ts REAL);
-        """
-    )
-    c.commit()
-    return True
-
-
-init_db()
-
-
-def hash_pw(password, salt):
-    return hashlib.pbkdf2_hmac("sha256", password.encode(), salt.encode(), 200_000).hex()
-
-
-def create_session(user_id):
-    token = secrets.token_urlsafe(32)
-    c = db()
-    c.execute(
-        "INSERT INTO sessions VALUES(?,?,?)",
-        (token, user_id, time.time() + SESSION_DAYS * 86400),
-    )
-    c.commit()
-    st.query_params["t"] = token  # keeps login after refresh
-
-
-def current_user():
-    token = st.query_params.get("t")
-    if not token:
-        return None
-    c = db()
-    row = c.execute(
-        "SELECT u.* FROM sessions s JOIN users u ON u.id=s.user_id "
-        "WHERE s.token=? AND s.expires>?",
-        (token, time.time()),
-    ).fetchone()
-    return row
-
-
-def logout():
-    token = st.query_params.get("t")
-    if token:
-        c = db()
-        c.execute("DELETE FROM sessions WHERE token=?", (token,))
-        c.commit()
-    st.query_params.clear()
-    st.session_state.clear()
-    st.rerun()
-
-
-def register(username, password):
-    if len(username) < 3 or len(password) < 4:
-        return "Username کم از کم 3 اور Password کم از کم 4 حروف کا ہو۔"
-    salt = secrets.token_hex(8)
-    c = db()
-    try:
-        cur = c.execute(
-            "INSERT INTO users(username,salt,pw_hash) VALUES(?,?,?)",
-            (username, salt, hash_pw(password, salt)),
-        )
-        c.commit()
-    except sqlite3.IntegrityError:
-        return "یہ Username پہلے سے موجود ہے۔"
-    create_session(cur.lastrowid)
-    return None
-
-
-def login(username, password):
-    row = db().execute("SELECT * FROM users WHERE username=?", (username,)).fetchone()
-    if not row or not hmac.compare_digest(row["pw_hash"], hash_pw(password, row["salt"])):
-        return "Username یا Password غلط ہے۔"
-    create_session(row["id"])
-    return None
-
-
-def guest_start():
-    c = db()
-    cur = c.execute(
-        "INSERT INTO users(username,is_guest) VALUES(?,1)",
-        (f"guest_{secrets.token_hex(4)}",),
-    )
-    c.commit()
-    create_session(cur.lastrowid)
-
-
-# ---------------------------------------------------------------- chats
-def list_chats(uid):
-    return db().execute(
-        "SELECT * FROM chats WHERE user_id=? ORDER BY created DESC", (uid,)
-    ).fetchall()
-
-
-def load_messages(chat_id):
-    rows = db().execute(
-        "SELECT role,content FROM messages WHERE chat_id=? ORDER BY id", (chat_id,)
-    ).fetchall()
-    return [{"role": r["role"], "content": r["content"]} for r in rows]
-
-
-def new_chat_row(uid, title):
-    c = db()
-    cur = c.execute(
-        "INSERT INTO chats(user_id,title,created) VALUES(?,?,?)",
-        (uid, title[:40], time.time()),
-    )
-    c.commit()
-    return cur.lastrowid
-
-
-def save_message(chat_id, role, content):
-    c = db()
-    c.execute(
-        "INSERT INTO messages(chat_id,role,content,ts) VALUES(?,?,?,?)",
-        (chat_id, role, content, time.time()),
-    )
-    c.commit()
-
-
-# ---------------------------------------------------------------- AI
-def build_system_prompt():
-    ss = st.session_state
-    return (
-        SYSTEM_PROMPT
-        + f" Student level: {ss.get('cls', CLASSES[0])}, subject: {ss.get('subject', SUBJECTS[0])}. "
-        + f"Always answer in {ss.get('ans_lang', ANSWER_LANGS[0])}. "
-        + MODES[ss.get("mode", "Simple Explanation")]
-    )
-
-
-def stream_answer(history):
-    """Yield answer text pieces. Replace this function to use another AI."""
-    import anthropic
-
-    key = st.secrets.get("ANTHROPIC_API_KEY", os.getenv("ANTHROPIC_API_KEY"))
-    if not key:
-        yield "⚠️ ANTHROPIC_API_KEY سیٹ نہیں ہے۔"
-        return
-    client = anthropic.Anthropic(api_key=key)
-    with client.messages.stream(
-        model=MODEL, max_tokens=1500, system=build_system_prompt(), messages=history
-    ) as stream:
-        for text in stream.text_stream:
-            yield text
-
-
-# ---------------------------------------------------------------- voice
-VOICE_LANGS = {"اردو": "ur-PK", "پښتو": "ps-AF", "English": "en-US"}
-
-
-def transcribe(audio_bytes, lang_code):
-    try:
-        import speech_recognition as sr
-
-        r = sr.Recognizer()
-        with sr.AudioFile(io.BytesIO(audio_bytes)) as src:
-            audio = r.record(src)
-        return r.recognize_google(audio, language=lang_code)
-    except Exception:
-        return None
-
-
-# ---------------------------------------------------------------- screens
-def welcome_screen():
-    st.markdown(
-        """<div class="brand"><h1>📘 AI Ustad</h1>
-        <p>Smart learning for every student</p></div>""",
-        unsafe_allow_html=True,
-    )
-    st.write("")
-    if st.button("🚀 شروع کریں (Guest)", type="primary", use_container_width=True):
-        guest_start()
-        st.rerun()
-
-    with st.expander("اکاؤنٹ کے ساتھ داخل ہوں"):
-        tab_in, tab_up = st.tabs(["Login", "Register"])
-        with tab_in:
-            u = st.text_input("Username", key="li_u")
-            p = st.text_input("Password", type="password", key="li_p")
-            if st.button("Login", use_container_width=True):
-                err = login(u.strip(), p)
-                if err:
-                    st.error(err)
-                else:
-                    st.rerun()
-        with tab_up:
-            u = st.text_input("نیا Username", key="su_u")
-            p = st.text_input("نیا Password", type="password", key="su_p")
-            if st.button("Register", use_container_width=True):
-                err = register(u.strip(), p)
-                if err:
-                    st.error(err)
-                else:
-                    st.rerun()
-
-
-def sidebar(user):
-    with st.sidebar:
-        st.markdown(f"### 📘 AI Ustad")
-        st.caption("مہمان" if user["is_guest"] else f"👤 {user['username']}")
-        if st.button("➕ New Chat", type="primary", use_container_width=True):
-            st.session_state.chat_id = None
-            st.session_state.messages = []
-            st.rerun()
-        st.divider()
-        st.caption("پرانی گفتگو")
-        for ch in list_chats(user["id"]):
-            active = ch["id"] == st.session_state.get("chat_id")
-            if st.button(
-                ("💬 " if not active else "👉 ") + ch["title"],
-                key=f"chat_{ch['id']}",
-                use_container_width=True,
-            ):
-                st.session_state.chat_id = ch["id"]
-                st.session_state.messages = load_messages(ch["id"])
-                st.rerun()
-        st.divider()
-        st.selectbox("کلاس", CLASSES, key="cls")
-        st.selectbox("مضمون", SUBJECTS, key="subject")
-        st.selectbox("جواب کی زبان", ANSWER_LANGS, key="ans_lang")
-        st.selectbox("Learning Mode", list(MODES), key="mode")
-        st.divider()
-        st.session_state.voice_lang = st.selectbox(
-            "آواز کی زبان", list(VOICE_LANGS), key="vl"
-        )
-        if user["is_guest"]:
-            st.info("Guest کی گفتگو صرف اسی براؤزر لنک پر محفوظ رہتی ہے۔")
-        if st.button("Logout / Exit", use_container_width=True):
-            logout()
-
-
-def chat_screen(user):
-    st.session_state.setdefault("chat_id", None)
-    st.session_state.setdefault("messages", [])
-    sidebar(user)
-
-    st.markdown(f"<h3 style='color:{TEAL}'>📘 AI Ustad</h3>", unsafe_allow_html=True)
-    if not st.session_state.messages:
-        st.write("اپنا سوال نیچے لکھیں یا 🎤 سے بول کر پوچھیں۔")
-
-    for m in st.session_state.messages:
-        with st.chat_message(m["role"]):
-            st.markdown(m["content"])
-
-    prompt = st.chat_input("اپنا سوال لکھیں…")
-
-    audio = st.audio_input("🎤 آواز سے سوال پوچھیں")
-    if audio is not None:
-        data = audio.getvalue()
-        sig = hashlib.md5(data).hexdigest()
-        if st.session_state.get("last_audio") != sig:
-            st.session_state.last_audio = sig
-            text = transcribe(data, VOICE_LANGS[st.session_state.voice_lang])
-            if text:
-                prompt = text
-            else:
-                st.warning("آواز سمجھ نہیں آئی، دوبارہ کوشش کریں۔")
-
-    if prompt:
-        if st.session_state.chat_id is None:
-            st.session_state.chat_id = new_chat_row(user["id"], prompt)
-        cid = st.session_state.chat_id
-
-        st.session_state.messages.append({"role": "user", "content": prompt})
-        save_message(cid, "user", prompt)
-        with st.chat_message("user"):
-            st.markdown(prompt)
-
-        with st.chat_message("assistant"):
-            answer = st.write_stream(stream_answer(st.session_state.messages))
-        st.session_state.messages.append({"role": "assistant", "content": answer})
-        save_message(cid, "assistant", answer)
-        st.rerun()
-
-
-# ---------------------------------------------------------------- main
-user = current_user()
-if user is None:
-    welcome_screen()
+if admin["role"] == "reviewer":
+    tabs = st.tabs(["Review resources", "Review questions"])
 else:
-    chat_screen(user)
+    tabs = st.tabs(
+        ["Job catalogue", "Resources", "Users", "Audit log", "Review resources"]
+    )
+
+if admin["role"] != "reviewer":
+    with tabs[0]:
+        st.subheader("Add job catalogue records")
+
+        with st.form("category_form"):
+            name = st.text_input("New job category")
+            desc = st.text_input("Description")
+            save = st.form_submit_button("Add category")
+        if save and name.strip():
+            try:
+                with get_db() as conn:
+                    conn.execute(
+                        "INSERT INTO job_categories(name,description) VALUES (?,?)",
+                        (name.strip(), desc),
+                    )
+                log_action(admin["id"], "create_category", name)
+                st.success("Category added.")
+            except Exception as exc:
+                st.error(str(exc))
+
+        with st.form("org_form"):
+            org = st.text_input("Recruiting organisation / testing agency (e.g. ETEA)")
+            jurisdiction = st.text_input("Jurisdiction")
+            org_save = st.form_submit_button("Add organisation")
+        if org_save and org.strip():
+            try:
+                with get_db() as conn:
+                    conn.execute(
+                        "INSERT INTO organisations(name,jurisdiction) VALUES (?,?)",
+                        (org.strip(), jurisdiction),
+                    )
+                log_action(admin["id"], "create_organisation", org)
+                st.success("Organisation added.")
+            except Exception as exc:
+                st.error(str(exc))
+
+        with st.form("post_form"):
+            with get_db() as conn:
+                cats = conn.execute(
+                    "SELECT * FROM job_categories ORDER BY name"
+                ).fetchall()
+                orgs = conn.execute(
+                    "SELECT * FROM organisations ORDER BY name"
+                ).fetchall()
+            cat_map = {x["name"]: x["id"] for x in cats}
+            org_map = {x["name"]: x["id"] for x in orgs}
+            cat_name = st.selectbox("Category", list(cat_map))
+            org_name = st.selectbox("Organisation", list(org_map))
+            post_title = st.text_input("Post title")
+            post_desc = st.text_area("Post description")
+            syllabus_status = st.selectbox(
+                "Syllabus status",
+                [
+                    "Official-source verified",
+                    "Admin-added",
+                    "User-provided",
+                    "Provisional",
+                ],
+            )
+            post_save = st.form_submit_button("Add post")
+        if post_save and post_title.strip():
+            with get_db() as conn:
+                cur = conn.execute(
+                    """
+                    INSERT INTO job_posts(
+                        category_id,organisation_id,title,description,syllabus_status
+                    )
+                    VALUES (?,?,?,?,?)
+                    """,
+                    (
+                        cat_map[cat_name],
+                        org_map[org_name],
+                        post_title.strip(),
+                        post_desc,
+                        syllabus_status,
+                    ),
+                )
+                post_id = cur.lastrowid
+                conn.execute(
+                    """
+                    INSERT INTO syllabi(
+                        post_id,title,source_type,verification_status
+                    )
+                    VALUES (?,?,?,?)
+                    """,
+                    (
+                        post_id,
+                        "General / custom syllabus",
+                        "Admin-added",
+                        syllabus_status,
+                    ),
+                )
+            log_action(admin["id"], "create_job_post", post_title)
+            st.success("Post and starter syllabus added. Add subjects and chapters below.")
+
+        st.markdown("#### Add subject, chapter and topic")
+        with get_db() as conn:
+            syllabus_rows = conn.execute(
+                """
+                SELECT s.id, s.title, p.title AS post_title
+                FROM syllabi s
+                JOIN job_posts p ON p.id=s.post_id
+                ORDER BY p.title
+                """
+            ).fetchall()
+        if syllabus_rows:
+            smap = {
+                f"{r['post_title']} — {r['title']} (#{r['id']})": r["id"]
+                for r in syllabus_rows
+            }
+            selected_syllabus = st.selectbox("Syllabus", list(smap))
+            with get_db() as conn:
+                subjects = conn.execute(
+                    "SELECT * FROM subjects WHERE syllabus_id=?",
+                    (smap[selected_syllabus],),
+                ).fetchall()
+            with st.form("subject_form"):
+                subject_name = st.text_input("Subject name")
+                subject_save = st.form_submit_button("Add subject")
+            if subject_save and subject_name.strip():
+                with get_db() as conn:
+                    conn.execute(
+                        "INSERT INTO subjects(syllabus_id,title) VALUES (?,?)",
+                        (smap[selected_syllabus], subject_name.strip()),
+                    )
+                st.success("Subject added.")
+            if subjects:
+                subj_map = {x["title"]: x["id"] for x in subjects}
+                selected_subject = st.selectbox("Subject for chapter", list(subj_map))
+                with st.form("chapter_form"):
+                    chapter_name = st.text_input("Chapter name")
+                    chapter_save = st.form_submit_button("Add chapter")
+                if chapter_save and chapter_name.strip():
+                    with get_db() as conn:
+                        conn.execute(
+                            "INSERT INTO chapters(subject_id,title) VALUES (?,?)",
+                            (subj_map[selected_subject], chapter_name.strip()),
+                        )
+                    st.success("Chapter added.")
+                with get_db() as conn:
+                    chapter_rows = conn.execute(
+                        "SELECT * FROM chapters WHERE subject_id=?",
+                        (subj_map[selected_subject],),
+                    ).fetchall()
+                if chapter_rows:
+                    ch_map = {x["title"]: x["id"] for x in chapter_rows}
+                    selected_chapter = st.selectbox("Chapter for topic", list(ch_map))
+                    with st.form("topic_form"):
+                        topic_name = st.text_input("Topic name")
+                        topic_save = st.form_submit_button("Add topic")
+                    if topic_save and topic_name.strip():
+                        with get_db() as conn:
+                            conn.execute(
+                                "INSERT INTO topics(chapter_id,title) VALUES (?,?)",
+                                (ch_map[selected_chapter], topic_name.strip()),
+                            )
+                        st.success("Topic added.")
+
+    with tabs[1]:
+        st.subheader("Upload and manage resources")
+        with st.form("resource_upload", clear_on_submit=True):
+            title = st.text_input("Resource title")
+            rtype = st.selectbox(
+                "Resource type",
+                [
+                    "Past paper",
+                    "Preparation guide",
+                    "Book",
+                    "Study notes",
+                    "Solved paper",
+                    "Syllabus",
+                    "Recruitment advertisement",
+                    "Practice resource",
+                ],
+            )
+            agency = st.text_input("Testing agency / organisation (e.g. ETEA)")
+            category = st.text_input("Job category")
+            post = st.text_input("Post title")
+            subject = st.text_input("Subject")
+            chapter = st.text_input("Chapter")
+            topic = st.text_input("Topic")
+            class_level = st.selectbox(
+                "Class (KPK)", ["", "5", "6", "7", "8", "9", "10"]
+            )
+            board = st.text_input("Board / Publisher", value="KPK")
+            year = st.text_input("Year")
+            language = st.selectbox(
+                "Language", ["English", "Urdu", "Pashto", "Multiple"]
+            )
+            edition = st.text_input("Edition")
+            description = st.text_area("Description")
+            source_url = st.text_input("Source URL or reference")
+            source_status = st.selectbox(
+                "Source status",
+                [
+                    "Official-source verified",
+                    "Admin-reviewed",
+                    "User-submitted",
+                    "Unverified",
+                    "AI-generated",
+                ],
+            )
+            permission = st.selectbox(
+                "Copyright / permission status",
+                [
+                    "Permission confirmed",
+                    "Publicly available with permitted use",
+                    "Link only / do not redistribute",
+                    "Needs review",
+                ],
+            )
+            visibility = st.selectbox("Visibility", ["Private", "Public"])
+            uploaded = st.file_uploader(
+                "PDF file (optional if providing source URL)", type=["pdf"]
+            )
+            use_ai = st.checkbox("Allow as RAG source after publication")
+            use_quiz = st.checkbox("Allow as quiz-generation source after publication")
+            upload_submit = st.form_submit_button("Save as draft")
+
+        if upload_submit:
+            try:
+                if not title.strip():
+                    raise ValueError("Resource title is required.")
+                path = ""
+                if uploaded:
+                    raw = validate_pdf_upload(uploaded)
+                    path_obj = (
+                        RESOURCE_DIR
+                        / f"resource_{uuid.uuid4().hex}_{safe_filename(uploaded.name)}"
+                    )
+                    path_obj.write_bytes(raw)
+                    path = str(path_obj)
+                if not path and not source_url.strip():
+                    raise ValueError("Upload a PDF or provide a source URL.")
+
+                now = utc_now()
+                with get_db() as conn:
+                    cur = conn.execute(
+                        """
+                        INSERT INTO resources(
+                            title,resource_type,description,file_path,agency,job_category,
+                            post_title,subject,chapter,topic,class_level,board,year,language,
+                            edition,source_url,source_status,permission_status,visibility,
+                            review_status,uploaded_by,use_for_ai,use_for_quiz,created_at,updated_at
+                        )
+                        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'Draft',?,?,?,?,?)
+                        """,
+                        (
+                            title.strip(),
+                            rtype,
+                            description,
+                            path,
+                            agency,
+                            category,
+                            post,
+                            subject,
+                            chapter,
+                            topic,
+                            class_level,
+                            board.strip() or "KPK",
+                            year,
+                            language,
+                            edition,
+                            source_url.strip(),
+                            source_status,
+                            permission,
+                            visibility,
+                            admin["id"],
+                            int(use_ai),
+                            int(use_quiz),
+                            now,
+                            now,
+                        ),
+                    )
+                    rid = cur.lastrowid
+                    if path:
+                        conn.execute(
+                            """
+                            INSERT INTO resource_versions(
+                                resource_id,version_number,file_path,change_note,uploaded_by,created_at
+                            )
+                            VALUES (?,?,?,?,?,?)
+                            """,
+                            (rid, 1, path, "Initial upload", admin["id"], now),
+                        )
+                log_action(admin["id"], "upload_resource", str(rid), title)
+                st.success(
+                    f"Resource #{rid} saved as Draft. It is not visible to learners until reviewed and published."
+                )
+            except Exception as exc:
+                st.error(str(exc))
+
+    with tabs[2]:
+        st.subheader("Create user account")
+        with st.form("create_user"):
+            uname = st.text_input("Username")
+            email = st.text_input("Email")
+            pwd = st.text_input("Temporary password (10+ characters)", type="password")
+            role_choices = (
+                ["learner", "reviewer", "admin"]
+                if admin["role"] == "super_admin"
+                else ["learner", "reviewer"]
+            )
+            role = st.selectbox("Role", role_choices)
+            user_submit = st.form_submit_button("Create user")
+        if user_submit:
+            try:
+                create_user(
+                    uname,
+                    pwd,
+                    email,
+                    role,
+                    st.session_state.get("lang", "English"),
+                )
+                log_action(admin["id"], "create_user", uname, role)
+                st.success("User created.")
+            except Exception as exc:
+                st.error(str(exc))
+
+        with get_db() as conn:
+            users = conn.execute(
+                "SELECT id,username,email,role,is_active,created_at FROM users ORDER BY id DESC"
+            ).fetchall()
+        st.dataframe([dict(x) for x in users], use_container_width=True)
+
+    with tabs[3]:
+        if admin["role"] == "super_admin":
+            with get_db() as conn:
+                logs = conn.execute(
+                    "SELECT * FROM audit_logs ORDER BY id DESC LIMIT 200"
+                ).fetchall()
+            st.dataframe([dict(x) for x in logs], use_container_width=True)
+        else:
+            st.info("Audit logs are restricted to the super administrator.")
+
+    review_tab = tabs[4]
+else:
+    review_tab = tabs[0]
+
+with review_tab:
+    st.subheader("Review and publish resources")
+    with get_db() as conn:
+        pending = conn.execute(
+            """
+            SELECT * FROM resources
+            WHERE review_status IN ('Draft','Pending Review')
+            ORDER BY id DESC
+            """
+        ).fetchall()
+    if not pending:
+        st.info("No resources are waiting for review.")
+    perm_choices = [
+        "Permission confirmed",
+        "Publicly available with permitted use",
+        "Link only / do not redistribute",
+        "Needs review",
+    ]
+    for r in pending:
+        with st.expander(f"#{r['id']} · {r['title']} · {r['resource_type']}"):
+            st.write(
+                f"Class: {r['class_level'] or 'N/A'} | Board: {r['board'] or 'KPK'} | Agency: {r['agency']} | Year: {r['year']}"
+            )
+            st.write(
+                f"Source status: {r['source_status']} | Permission: {r['permission_status']}"
+            )
+            st.write(f"Source: {r['source_url'] or 'Uploaded PDF'}")
+            default_perm = (
+                r["permission_status"]
+                if r["permission_status"] in perm_choices
+                else "Needs review"
+            )
+            new_perm = st.selectbox(
+                "Permission status",
+                perm_choices,
+                index=perm_choices.index(default_perm),
+                key=f"perm_{r['id']}",
+            )
+            decision = st.selectbox(
+                "Decision",
+                ["Pending Review", "Published", "Rejected"],
+                key=f"decision_{r['id']}",
+            )
+            if st.button("Save review decision", key=f"review_{r['id']}"):
+                if decision == "Published" and new_perm in (
+                    "Needs review",
+                    "Link only / do not redistribute",
+                ):
+                    st.error(
+                        "Resolve permission status before publishing a downloadable resource."
+                    )
+                else:
+                    with get_db() as conn:
+                        conn.execute(
+                            """
+                            UPDATE resources
+                            SET permission_status=?, review_status=?, updated_at=?
+                            WHERE id=?
+                            """,
+                            (new_perm, decision, utc_now(), r["id"]),
+                        )
+                    log_action(
+                        admin["id"],
+                        "review_resource",
+                        str(r["id"]),
+                        f"{decision} ({new_perm})",
+                    )
+                    st.success(f"Resource marked {decision}.")
+                    st.rerun()
+
+if admin["role"] == "reviewer":
+    with tabs[1]:
+        st.subheader("Review pending MCQs")
+        with get_db() as conn:
+            pending_qs = conn.execute(
+                "SELECT * FROM questions WHERE approved=0 ORDER BY id DESC LIMIT 50"
+            ).fetchall()
+        if not pending_qs:
+            st.info("No questions waiting for review.")
+        for q in pending_qs:
+            with st.expander(
+                f"Q#{q['id']} · {q['subject']} · {q['chapter']} ({q['source_type']})"
+            ):
+                st.write(q["stem"])
+                st.caption(
+                    f"Correct: {q['correct_answer']} | Ref: {q['source_reference'] or 'N/A'}"
+                )
+                if st.button("Approve MCQ", key=f"approve_q_{q['id']}"):
+                    with get_db() as conn:
+                        conn.execute(
+                            "UPDATE questions SET approved=1 WHERE id=?", (q["id"],)
+                        )
+                    log_action(
+                        admin["id"], "approve_question", str(q["id"]), q["chapter"]
+                    )
+                    st.success("MCQ approved.")
+                    st.rerun()
