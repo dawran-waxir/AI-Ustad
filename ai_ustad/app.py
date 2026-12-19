@@ -5,37 +5,14 @@ from database import init_db
 from auth import authenticate, bootstrap_admin, create_user
 
 # --------------------------------------------------
-# PAGE 
-def register_panel():
-    st.subheader("Create learner account")
+# PAGE CONFIGURATION
+# --------------------------------------------------
 
-    with st.form("register_form"):
-        username = st.text_input("Username (at least 3 characters)")
-        email = st.text_input("Email (optional)")
-        password = st.text_input(
-            "Password (at least 10 characters)",
-            type="password",
-        )
-        confirm = st.text_input("Confirm password", type="password")
-        submitted = st.form_submit_button(
-            "Create account",
-            use_container_width=True,
-        )
-
-    if submitted:
-        if password != confirm:
-            st.error("Passwords do not match.")
-        else:
-            try:
-                create_user(
-                    username.strip(),
-                    password,
-                    email.strip(),
-                    "learner",
-                )
-                st.success("Account created. You can now sign in.")
-            except Exception as exc:
-                st.error(str(exc))
+st.set_page_config(
+    page_title="AI Ustad",
+    page_icon="📘",
+    layout="wide",
+)
 
 # Per-language display settings (direction, alignment, fonts, size).
 LANG_META = {
@@ -236,34 +213,48 @@ footer {
   background: rgba(31, 163, 122, 0.12);
 }
 
-/* ---------- Tabs as a segmented control ---------- */
-[data-baseweb="tab-list"] {
+/* ---------- Sign in / Register switch (segmented control) ---------- */
+[data-testid="stRadio"] [role="radiogroup"] {
+  display: flex;
+  flex-wrap: nowrap;
   gap: 4px;
+  width: 100%;
   padding: 4px;
   border-radius: 12px;
   background: var(--au-soft);
   border: 1px solid var(--au-line);
 }
-[data-baseweb="tab-highlight"],
-[data-baseweb="tab-border"] {
-  display: none !important;
-}
-button[role="tab"] {
+[data-testid="stRadio"] label[data-baseweb="radio"] {
   flex: 1;
   justify-content: center;
-  height: 2.6rem;
+  margin: 0;
+  padding: 0.55rem 0.5rem;
   border-radius: 9px;
-  font-weight: 600;
+  cursor: pointer;
   transition: background 0.15s;
 }
-button[role="tab"][aria-selected="true"] {
+[data-testid="stRadio"] label[data-baseweb="radio"] > div:first-child {
+  display: none;               /* hide the round radio dot */
+}
+[data-testid="stRadio"] label[data-baseweb="radio"] > div:last-child {
+  margin: 0;
+}
+[data-testid="stRadio"] label[data-baseweb="radio"] p {
+  font-weight: 600;
+  text-align: center;
+}
+[data-testid="stRadio"] label[data-baseweb="radio"]:has(input:checked) {
   background: var(--au-leaf);
 }
-button[role="tab"][aria-selected="true"] p {
+[data-testid="stRadio"] label[data-baseweb="radio"]:has(input:checked) p {
   color: #FFFFFF;
 }
-[data-baseweb="tab-panel"] {
-  padding-top: 1.2rem;
+[data-testid="stRadio"] label[data-baseweb="radio"]:has(input:focus-visible) {
+  outline: 3px solid var(--au-pencil);
+}
+[data-testid="stRadio"] + div,
+.au-auth-gap {
+  margin-top: 1rem;
 }
 
 /* ---------- Expanders and alerts ---------- */
@@ -390,8 +381,15 @@ bootstrap_admin(
 def login_panel():
     st.subheader("Sign in")
 
+    flash = st.session_state.pop("flash", None)
+    if flash:
+        st.success(flash)
+
     with st.form("login_form"):
-        username = st.text_input("Username")
+        username = st.text_input(
+            "Username",
+            value=st.session_state.pop("prefill_username", ""),
+        )
         password = st.text_input("Password", type="password")
         submitted = st.form_submit_button("Sign in", use_container_width=True)
 
@@ -437,9 +435,16 @@ def register_panel():
                     email.strip(),
                     "learner",
                 )
-                st.success("Account created. You can now sign in.")
             except Exception as exc:
                 st.error(str(exc))
+            else:
+                # Send the learner straight to the Sign in view.
+                st.session_state["auth_view_next"] = "Sign in"
+                st.session_state["prefill_username"] = username.strip()
+                st.session_state["flash"] = (
+                    "Account created. You can now sign in."
+                )
+                st.rerun()
 
 # --------------------------------------------------
 # MAIN APPLICATION
@@ -526,10 +531,24 @@ if user:
         st.session_state.pop("user", None)
         st.rerun()
 else:
-    tab1, tab2 = st.tabs(["Sign in", "Register"])
-    with tab1:
+    # Apply a pending view change (e.g. after registration) before the
+    # switch is created, so Streamlit allows updating its value.
+    if "auth_view_next" in st.session_state:
+        st.session_state["auth_view"] = st.session_state.pop("auth_view_next")
+    st.session_state.setdefault("auth_view", "Sign in")
+
+    auth_view = st.radio(
+        "Account",
+        ["Sign in", "Register"],
+        horizontal=True,
+        label_visibility="collapsed",
+        key="auth_view",
+    )
+    st.markdown('<div class="au-auth-gap"></div>', unsafe_allow_html=True)
+
+    if auth_view == "Sign in":
         login_panel()
-    with tab2:
+    else:
         register_panel()
 
 # --------------------------------------------------
