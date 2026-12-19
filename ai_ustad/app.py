@@ -1,12 +1,24 @@
 import streamlit as st
-from config import (GROQ_API_KEY, BOOTSTRAP_ADMIN_USERNAME, BOOTSTRAP_ADMIN_PASSWORD, BOOTSTRAP_ADMIN_EMAIL)
+from config import (
+    GROQ_API_KEY,
+    BOOTSTRAP_ADMIN_USERNAME,
+    BOOTSTRAP_ADMIN_PASSWORD,
+    BOOTSTRAP_ADMIN_EMAIL,
+)
 from database import init_db
-from auth import authenticate, bootstrap_admin, create_user
+from auth import (
+    authenticate,
+    bootstrap_admin,
+    create_user,
+    create_remember_token,
+    clear_remember_token,
+)
 from theme import setup_page, html
 from ui_art import hero_html, esc
 
 init_db()
 bootstrap_admin(BOOTSTRAP_ADMIN_USERNAME, BOOTSTRAP_ADMIN_PASSWORD, BOOTSTRAP_ADMIN_EMAIL)
+# setup_page(..., require=False) should call restore_remembered_user() before checking session_state.user
 user = setup_page("Home", "📘", require=False)
 
 
@@ -14,11 +26,16 @@ def login_panel():
     with st.form("login_form"):
         username = st.text_input("Username")
         password = st.text_input("Password", type="password")
+        remember_me = st.checkbox("Remember me for 14 days", value=True)
         submitted = st.form_submit_button("Sign in", type="primary")
     if submitted:
         found = authenticate(username, password)
         if found:
             st.session_state.user = found
+            if remember_me:
+                st.query_params["auth_token"] = create_remember_token(found["id"])
+            else:
+                clear_remember_token()
             st.rerun()
         else:
             st.error("Incorrect username/password or inactive account.")
@@ -49,31 +66,42 @@ with left:
 with right:
     with st.container(key="auth_card"):
         if user:
-            html(f'<div class="au-auth-title">Welcome back, {esc(user["username"])}</div>'
-                 f'<div class="au-auth-sub">Signed in as {esc(user["role"])}. Pick up where you left off.</div>')
+            html(
+                f'<div class="au-auth-title">Welcome back, {esc(user["username"])}</div>'
+                f'<div class="au-auth-sub">Signed in as {esc(user["role"])}. Pick up where you left off.</div>'
+            )
             if st.button("Open dashboard", type="primary", icon=":material/dashboard:", key="home_dash"):
                 st.switch_page("pages/0_Dashboard.py")
             if st.button("Sign out", key="home_signout", icon=":material/logout:"):
+                clear_remember_token()
                 st.session_state.pop("user", None)
                 st.rerun()
         else:
-            html('<div class="au-auth-title">Start learning with AI Ustad</div>'
-                 '<div class="au-auth-sub">Sign in or create a learner account.</div>')
+            html(
+                '<div class="au-auth-title">Start learning with AI Ustad</div>'
+                '<div class="au-auth-sub">Sign in or create a learner account.</div>'
+            )
             tab1, tab2 = st.tabs(["Sign in", "Register"])
             with tab1:
                 login_panel()
             with tab2:
                 register_panel()
     if not GROQ_API_KEY:
-        st.warning("Groq API key is not configured. Account, catalogue and saved-content features work; "
-                   "AI answers and AI quiz generation need GROQ_API_KEY.")
-    html('<div class="au-note">AI Ustad is an independent learning tool. It is not affiliated with ETEA, FPSC, '
-         'KPPSC or any government department.</div>')
+        st.warning(
+            "Groq API key is not configured. Account, catalogue and saved-content features work; "
+            "AI answers and AI quiz generation need GROQ_API_KEY."
+        )
+    html(
+        '<div class="au-note">AI Ustad is an independent learning tool. It is not affiliated with ETEA, FPSC, '
+        "KPPSC or any government department.</div>"
+    )
     with st.expander("First-time setup"):
-        st.markdown("""
+        st.markdown(
+            """
 1. Copy `.env.example` to `.env`.
 2. Add your Groq API key and set a strong administrator password.
 3. Run `pip install -r requirements.txt`.
 4. Start the app with `streamlit run app.py`.
 5. The first run creates the administrator account if `BOOTSTRAP_ADMIN_PASSWORD` is set.
-""")
+"""
+        )
