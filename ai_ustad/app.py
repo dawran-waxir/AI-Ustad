@@ -42,8 +42,31 @@ LANG_META = {
     },
 }
 
+# Language and learning mode are no longer chosen on the Home page.
+# Defaults are kept so the other pages that read them keep working.
 st.session_state.setdefault("lang", "English")
 st.session_state.setdefault("mode", "School Study")
+
+# Account categories. Admin accounts can only be created by the server
+# (bootstrap_admin), never through public registration.
+ROLE_LABELS = {
+    "student": "Student",
+    "teacher": "Teacher",
+    "candidate": "Candidate",
+    "admin": "Admin",
+}
+REGISTERABLE_ROLES = ["student", "teacher", "candidate"]
+
+
+def normalize_role(role):
+    """Map stored roles onto the four categories (old 'learner' = student)."""
+    role = (role or "").strip().lower()
+    if role == "learner":
+        return "student"
+    if role == "super_admin":
+        return "admin"
+    return role
+
 
 lang_cfg = LANG_META.get(st.session_state.lang, LANG_META["English"])
 
@@ -390,12 +413,22 @@ def login_panel():
             "Username",
             value=st.session_state.pop("prefill_username", ""),
         )
+        category = st.selectbox(
+            "Sign in as",
+            list(ROLE_LABELS.keys()),
+            format_func=lambda r: ROLE_LABELS[r],
+        )
         password = st.text_input("Password", type="password")
         submitted = st.form_submit_button("Sign in", use_container_width=True)
 
     if submitted:
         user = authenticate(username.strip(), password)
-        if user:
+        if user and normalize_role(user.get("role")) != category:
+            st.error(
+                f"This account is not a {ROLE_LABELS[category]} account. "
+                "Please choose the correct category."
+            )
+        elif user:
             st.session_state.user = user
             if user.get("preferred_language") in LANG_META:
                 st.session_state.lang = user["preferred_language"]
@@ -409,9 +442,14 @@ def login_panel():
 # --------------------------------------------------
 
 def register_panel():
-    st.subheader("Create learner account")
+    st.subheader("Create account")
 
     with st.form("register_form"):
+        category = st.selectbox(
+            "Register as",
+            REGISTERABLE_ROLES,
+            format_func=lambda r: ROLE_LABELS[r],
+        )
         username = st.text_input("Username (at least 3 characters)")
         email = st.text_input("Email (optional)")
         password = st.text_input(
@@ -425,7 +463,9 @@ def register_panel():
         )
 
     if submitted:
-        if password != confirm:
+        if category not in REGISTERABLE_ROLES:
+            st.error("Invalid account category.")
+        elif password != confirm:
             st.error("Passwords do not match.")
         else:
             try:
@@ -433,7 +473,7 @@ def register_panel():
                     username.strip(),
                     password,
                     email.strip(),
-                    "learner",
+                    category,
                 )
             except Exception as exc:
                 st.error(str(exc))
@@ -461,28 +501,6 @@ st.markdown(
     unsafe_allow_html=True,
 )
 
-col_lang, col_mode = st.columns(2)
-with col_lang:
-    lang_options = list(LANG_META.keys())
-    st.session_state.lang = st.selectbox(
-        "Language",
-        lang_options,
-        index=lang_options.index(st.session_state.lang),
-    )
-with col_mode:
-    mode_options = ["School Study", "Teaching-Post Preparation"]
-    st.session_state.mode = st.selectbox(
-        "Learning mode",
-        mode_options,
-        index=mode_options.index(st.session_state.mode),
-    )
-
-with st.expander("Independence & affiliation notice"):
-    st.caption(
-        "AI Ustad is an independent learning tool. It is not affiliated "
-        "with ETEA, FPSC, KPPSC or any government department."
-    )
-
 # --------------------------------------------------
 # USER DASHBOARD OR AUTHENTICATION
 # --------------------------------------------------
@@ -497,9 +515,6 @@ if user:
         )
 
     st.success(f"Welcome, {user['username']} · Role: {user['role']}")
-    st.caption(
-        f"Active settings: {st.session_state.lang} · {st.session_state.mode}"
-    )
 
     col1, col2 = st.columns(2, gap="medium")
     with col1:
