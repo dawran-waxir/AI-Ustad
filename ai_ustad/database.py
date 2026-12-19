@@ -3,8 +3,10 @@ from contextlib import contextmanager
 from datetime import datetime, timezone
 from config import DATABASE_PATH, UPLOAD_DIR, RESOURCE_DIR
 
+
 def utc_now():
     return datetime.now(timezone.utc).isoformat()
+
 
 @contextmanager
 def get_db():
@@ -12,6 +14,7 @@ def get_db():
     conn = sqlite3.connect(DATABASE_PATH, timeout=30)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
+    conn.execute("PRAGMA busy_timeout = 30000")
     try:
         yield conn
         conn.commit()
@@ -20,6 +23,7 @@ def get_db():
         raise
     finally:
         conn.close()
+
 
 def init_db():
     UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
@@ -31,6 +35,16 @@ def init_db():
       preferred_language TEXT NOT NULL DEFAULT 'English', is_active INTEGER NOT NULL DEFAULT 1,
       created_at TEXT NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS user_sessions (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      token_hash TEXT UNIQUE NOT NULL,
+      user_id INTEGER NOT NULL,
+      expires_at TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE
+    );
+    CREATE INDEX IF NOT EXISTS idx_user_sessions_user_id ON user_sessions(user_id);
+    CREATE INDEX IF NOT EXISTS idx_user_sessions_expires_at ON user_sessions(expires_at);
     CREATE TABLE IF NOT EXISTS job_categories (
       id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT UNIQUE NOT NULL,
       description TEXT DEFAULT '', active INTEGER NOT NULL DEFAULT 1
@@ -151,6 +165,7 @@ def init_db():
     );
     """
     with get_db() as conn:
+        conn.execute("PRAGMA journal_mode = WAL")
         conn.executescript(schema)
         defaults = [
             ("Teaching / Education", "Teaching and education recruitment"),
@@ -164,13 +179,20 @@ def init_db():
             ("Revenue and Taxation", "Revenue and taxation posts"),
             ("General Competitive Examinations", "General competitive tests"),
         ]
-        conn.executemany("INSERT OR IGNORE INTO job_categories(name, description) VALUES (?,?)", defaults)
-        orgs = ["ETEA", "FPSC", "KPPSC", "PPSC", "SPSC", "BPSC", "AJKPSC", "NTS", "Department-specific"]
-        conn.executemany("INSERT OR IGNORE INTO organisations(name) VALUES (?)", [(x,) for x in orgs])
+        conn.executemany(
+            "INSERT OR IGNORE INTO job_categories(name, description) VALUES (?,?)", defaults
+        )
+        orgs = [
+            "ETEA", "FPSC", "KPPSC", "PPSC", "SPSC", "BPSC", "AJKPSC", "NTS", "Department-specific"
+        ]
+        conn.executemany(
+            "INSERT OR IGNORE INTO organisations(name) VALUES (?)", [(x,) for x in orgs]
+        )
+
 
 def log_action(actor_id, action, target="", details=""):
     with get_db() as conn:
         conn.execute(
             "INSERT INTO audit_logs(actor_id,action,target,details,created_at) VALUES (?,?,?,?,?)",
-            (actor_id, action, target, details, utc_now())
+            (actor_id, action, target, details, utc_now()),
         )
