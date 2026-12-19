@@ -3,7 +3,21 @@ import bcrypt
 import streamlit as st
 from database import get_db, utc_now
 
-ROLES = ("learner", "reviewer", "admin", "super_admin")
+# "learner" and "reviewer" are kept so existing accounts keep working.
+ROLES = (
+    "student",
+    "teacher",
+    "candidate",
+    "learner",
+    "reviewer",
+    "admin",
+    "super_admin",
+)
+# Roles that anyone may pick when registering themselves. Never admin roles.
+SELF_REGISTER_ROLES = ("student", "teacher", "candidate")
+# Public-facing categories that count as the old "learner" role, so pages that
+# still say require_roles("learner", ...) keep working for them.
+LEARNER_LIKE_ROLES = ("student", "teacher", "candidate")
 MIN_PASSWORD_LEN = 10
 
 
@@ -68,7 +82,10 @@ def create_user(
                 ),
             )
     except sqlite3.IntegrityError as exc:
-        raise ValueError("That username is already taken.") from exc
+        # Only a duplicate username/email should read as "already taken".
+        if "UNIQUE" in str(exc).upper():
+            raise ValueError("That username is already taken.") from exc
+        raise ValueError(f"Could not create the account: {exc}") from exc
 
 
 def authenticate(username: str, password: str):
@@ -114,7 +131,11 @@ def require_login():
 
 def require_roles(*roles):
     user = require_login()
-    if user["role"] not in roles:
+    allowed = set(roles)
+    # A student/teacher/candidate passes any check that allows "learner".
+    if "learner" in allowed:
+        allowed.update(LEARNER_LIKE_ROLES)
+    if user["role"] not in allowed:
         st.error("You do not have permission to access this page.")
         st.stop()
     return user
