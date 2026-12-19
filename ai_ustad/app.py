@@ -1,469 +1,587 @@
-import uuid
 import streamlit as st
-from auth import require_roles, create_user
-from database import get_db, utc_now, log_action
-from config import RESOURCE_DIR
-from utils import validate_pdf_upload, safe_filename
 
-st.set_page_config(page_title="Admin Panel", page_icon="⚙️", layout="wide")
+from config import GROQ_API_KEY, get_setting
+from database import init_db
+from auth import authenticate, bootstrap_admin, create_user
+
+# --------------------------------------------------
+# PAGE CONFIGURATION
+# --------------------------------------------------
+
+st.set_page_config(
+    page_title="AI Ustad",
+    page_icon="📘",
+    layout="wide",
+)
+
+# Per-language display settings (direction, alignment, fonts, size).
+LANG_META = {
+    "English": {
+        "dir": "ltr",
+        "align": "left",
+        "body_font": "'Plus Jakarta Sans', system-ui, sans-serif",
+        "head_font": "'Bricolage Grotesque', 'Plus Jakarta Sans', sans-serif",
+        "size": "1rem",
+        "lh": "1.6",
+    },
+    "Urdu": {
+        "dir": "rtl",
+        "align": "right",
+        "body_font": "'Noto Nastaliq Urdu', 'Noto Naskh Arabic', serif",
+        "head_font": "'Noto Nastaliq Urdu', 'Noto Naskh Arabic', serif",
+        "size": "1.12rem",
+        "lh": "2.2",
+    },
+    "Pashto": {
+        "dir": "rtl",
+        "align": "right",
+        "body_font": "'Noto Naskh Arabic', 'Noto Nastaliq Urdu', serif",
+        "head_font": "'Noto Naskh Arabic', 'Noto Nastaliq Urdu', serif",
+        "size": "1.2rem",
+        "lh": "1.9",
+    },
+}
+
+# Language and learning mode are no longer chosen on the Home page.
+# Defaults are kept so the other pages that read them keep working.
+st.session_state.setdefault("lang", "English")
+st.session_state.setdefault("mode", "School Study")
+
+# Account categories. Admin accounts can only be created by the server
+# (bootstrap_admin), never through public registration.
+ROLE_LABELS = {
+    "student": "Student",
+    "teacher": "Teacher",
+    "candidate": "Candidate",
+    "admin": "Admin",
+}
+REGISTERABLE_ROLES = ["student", "teacher", "candidate"]
+
+
+def normalize_role(role):
+    """Map stored roles onto the four categories (old 'learner' = student)."""
+    role = (role or "").strip().lower()
+    if role == "learner":
+        return "student"
+    if role == "super_admin":
+        return "admin"
+    if role == "reviewer":
+        return "teacher"
+    return role
+
+
+lang_cfg = LANG_META.get(st.session_state.lang, LANG_META["English"])
+
+# --------------------------------------------------
+# DESIGN SYSTEM (CSS)
+# Ink green + pencil yellow + margin red, taken from a school exercise book.
+# Works in both light and dark Streamlit themes.
+# --------------------------------------------------
+
+BASE_CSS = """
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&family=Plus+Jakarta+Sans:wght@400;500;600;700&family=Noto+Naskh+Arabic:wght@400;600;700&family=Noto+Nastaliq+Urdu:wght@400;600&display=swap');
+
+:root {
+  --au-ink: #0F3D36;
+  --au-ink-2: #165247;
+  --au-leaf: #1FA37A;
+  --au-leaf-dark: #168561;
+  --au-pencil: #F2B33D;
+  --au-margin: #E4675A;
+  --au-line: color-mix(in srgb, currentColor 16%, transparent);
+  --au-soft: color-mix(in srgb, currentColor 5%, transparent);
+  --au-radius: 14px;
+}
+
+/* ---------- Base layout ---------- */
+.stApp, .stApp :is(p, label, input, textarea, button, li, h2, h3, h4) {
+  font-family: 'Plus Jakarta Sans', system-ui, -apple-system, 'Segoe UI', sans-serif;
+}
+.block-container,
+[data-testid="stMainBlockContainer"] {
+  max-width: 880px;
+  margin-inline: auto;
+  padding-top: 2rem;
+  padding-bottom: 5.5rem;
+}
+[data-testid="stHeaderActionElements"],
+#MainMenu,
+footer {
+  display: none !important;
+}
+[data-testid="stHeader"] {
+  background: transparent;
+}
+
+/* ---------- Hero: exercise-book page ---------- */
+.au-hero {
+  position: relative;
+  overflow: hidden;
+  margin-bottom: 1.5rem;
+  padding: 2.2rem 2rem 2.2rem 5rem;
+  border-radius: 20px;
+  color: #F4FBF8;
+  background:
+    repeating-linear-gradient(
+      to bottom,
+      transparent 0 33px,
+      rgba(255, 255, 255, 0.08) 33px 34px
+    ),
+    var(--au-ink);
+  box-shadow: 0 12px 32px -12px rgba(15, 61, 54, 0.55);
+}
+.au-hero::before {              /* red margin line of a notebook */
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: 3.4rem;
+  width: 2px;
+  background: rgba(228, 103, 90, 0.7);
+}
+.au-hero h1 {
+  margin: 0;
+  padding: 0;
+  font-family: 'Bricolage Grotesque', 'Plus Jakarta Sans', sans-serif;
+  font-weight: 800;
+  font-size: clamp(2.1rem, 6vw, 3.1rem);
+  line-height: 1.1;
+  letter-spacing: -0.02em;
+  color: #FFFFFF;
+}
+.au-hero h1::after {            /* pencil stroke */
+  content: "";
+  display: block;
+  width: 64px;
+  height: 5px;
+  margin-top: 0.7rem;
+  border-radius: 3px;
+  background: var(--au-pencil);
+}
+.au-hero p {
+  margin: 0.9rem 0 0;
+  max-width: 34rem;
+  color: rgba(244, 251, 248, 0.82);
+}
+
+/* ---------- Language-aware text ---------- */
+.ai-ustad-text {
+  direction: __DIR__;
+  text-align: __ALIGN__;
+}
+.ai-ustad-text p,
+.ai-ustad-text h3 {
+  font-family: __BODY_FONT__;
+  font-size: __SIZE__;
+  line-height: __LH__;
+}
+.ai-ustad-text h3 {
+  font-family: __HEAD_FONT__;
+}
+
+/* ---------- Form controls ---------- */
+.stApp label p {
+  font-weight: 600;
+  font-size: 0.88rem;
+}
+[data-baseweb="select"] > div,
+[data-baseweb="input"],
+[data-baseweb="base-input"] {
+  border-radius: 10px !important;
+}
+[data-baseweb="input"],
+[data-baseweb="select"] > div {
+  border-color: var(--au-line) !important;
+  transition: border-color 0.15s, box-shadow 0.15s;
+}
+[data-baseweb="input"]:focus-within,
+[data-baseweb="select"] > div:focus-within {
+  border-color: var(--au-leaf) !important;
+  box-shadow: 0 0 0 3px rgba(31, 163, 122, 0.28);
+}
+
+[data-testid="stForm"] {
+  padding: 1.4rem 1.4rem 1.2rem;
+  border: 1px solid var(--au-line);
+  border-radius: 16px;
+  background: var(--au-soft);
+}
+
+/* Form submit = main action (filled). Other buttons = outline. */
+[data-testid="stFormSubmitButton"] button {
+  min-height: 2.9rem;
+  border: none;
+  border-radius: 10px;
+  font-weight: 700;
+  color: #FFFFFF;
+  background: var(--au-leaf);
+  transition: background 0.15s, transform 0.1s;
+}
+[data-testid="stFormSubmitButton"] button:hover {
+  background: var(--au-leaf-dark);
+  color: #FFFFFF;
+}
+[data-testid="stFormSubmitButton"] button:active {
+  transform: translateY(1px);
+}
+.stButton button {
+  min-height: 2.7rem;
+  padding-inline: 1.4rem;
+  border: 1.5px solid var(--au-leaf);
+  border-radius: 10px;
+  font-weight: 600;
+  background: transparent;
+  transition: background 0.15s;
+}
+.stButton button:hover {
+  border-color: var(--au-leaf);
+  background: rgba(31, 163, 122, 0.12);
+}
+
+/* ---------- Sign in / Register switch (segmented control) ---------- */
+[data-testid="stRadio"] [role="radiogroup"] {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 4px;
+  width: 100%;
+  padding: 4px;
+  border-radius: 12px;
+  background: var(--au-soft);
+  border: 1px solid var(--au-line);
+}
+[data-testid="stRadio"] label[data-baseweb="radio"] {
+  flex: 1;
+  justify-content: center;
+  margin: 0;
+  padding: 0.55rem 0.5rem;
+  border-radius: 9px;
+  cursor: pointer;
+  transition: background 0.15s;
+}
+[data-testid="stRadio"] label[data-baseweb="radio"] > div:first-child {
+  display: none;               /* hide the round radio dot */
+}
+[data-testid="stRadio"] label[data-baseweb="radio"] > div:last-child {
+  margin: 0;
+}
+[data-testid="stRadio"] label[data-baseweb="radio"] p {
+  font-weight: 600;
+  text-align: center;
+}
+[data-testid="stRadio"] label[data-baseweb="radio"]:has(input:checked) {
+  background: var(--au-leaf);
+}
+[data-testid="stRadio"] label[data-baseweb="radio"]:has(input:checked) p {
+  color: #FFFFFF;
+}
+[data-testid="stRadio"] label[data-baseweb="radio"]:has(input:focus-visible) {
+  outline: 3px solid var(--au-pencil);
+}
+[data-testid="stRadio"] + div,
+.au-auth-gap {
+  margin-top: 1rem;
+}
+
+/* ---------- Expanders and alerts ---------- */
+[data-testid="stExpander"] details {
+  border: 1px solid var(--au-line);
+  border-radius: 12px;
+  background: var(--au-soft);
+}
+[data-testid="stExpander"] summary {
+  font-weight: 600;
+}
+[data-testid="stAlert"] {
+  border-radius: 12px;
+}
+
+/* ---------- Dashboard feature cards ---------- */
+.au-card {
+  height: 100%;
+  min-height: 11rem;
+  padding: 1.3rem 1.3rem 1.1rem;
+  border: 1px solid var(--au-line);
+  border-inline-start: 5px solid var(--au-leaf);
+  border-radius: 16px;
+  background: var(--au-soft);
+}
+.au-card.au-card-alt {
+  border-inline-start-color: var(--au-pencil);
+}
+.au-card-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.6rem;
+  height: 2.6rem;
+  margin-bottom: 0.6rem;
+  border-radius: 10px;
+  font-size: 1.4rem;
+  background: rgba(31, 163, 122, 0.16);
+}
+.au-card-alt .au-card-icon {
+  background: rgba(242, 179, 61, 0.22);
+}
+.au-card h3 {
+  margin: 0 0 0.4rem;
+  padding: 0;
+  font-size: 1.15rem;
+  font-weight: 700;
+}
+.au-card p {
+  margin: 0;
+  opacity: 0.85;
+}
+
+/* ---------- Accessibility ---------- */
+:focus-visible {
+  outline: 3px solid var(--au-pencil) !important;
+  outline-offset: 2px;
+}
+@media (prefers-reduced-motion: reduce) {
+  * { transition: none !important; }
+}
+
+/* ---------- Mobile ---------- */
+@media (max-width: 640px) {
+  .block-container,
+  [data-testid="stMainBlockContainer"] {
+    padding: 1rem 0.9rem 5.5rem;
+  }
+  .au-hero {
+    padding: 1.6rem 1.2rem 1.6rem 3.2rem;
+    border-radius: 16px;
+  }
+  .au-hero::before {
+    inset-inline-start: 2.1rem;
+  }
+  [data-testid="stForm"] {
+    padding: 1rem;
+  }
+  .au-card {
+    min-height: 0;
+  }
+}
+</style>
+"""
+
+# RTL hero: swap the notebook margin side by mirroring the padding.
+RTL_CSS = """
+<style>
+.au-hero[dir="rtl"] { padding: 2.2rem 5rem 2.2rem 2rem; }
+@media (max-width: 640px) {
+  .au-hero[dir="rtl"] { padding: 1.6rem 3.2rem 1.6rem 1.2rem; }
+}
+</style>
+"""
+
+css = (
+    BASE_CSS.replace("__DIR__", lang_cfg["dir"])
+    .replace("__ALIGN__", lang_cfg["align"])
+    .replace("__BODY_FONT__", lang_cfg["body_font"])
+    .replace("__HEAD_FONT__", lang_cfg["head_font"])
+    .replace("__SIZE__", lang_cfg["size"])
+    .replace("__LH__", lang_cfg["lh"])
+)
+st.markdown(css, unsafe_allow_html=True)
+if lang_cfg["dir"] == "rtl":
+    st.markdown(RTL_CSS, unsafe_allow_html=True)
+
+# --------------------------------------------------
+# DATABASE INITIALIZATION
+# --------------------------------------------------
+
+init_db()
+
+bootstrap_admin(
+    get_setting("BOOTSTRAP_ADMIN_USERNAME", "admin"),
+    get_setting("BOOTSTRAP_ADMIN_PASSWORD", ""),
+    get_setting("BOOTSTRAP_ADMIN_EMAIL", "admin@example.com"),
+)
+
+# --------------------------------------------------
+# LOGIN PANEL
+# --------------------------------------------------
+
+def login_panel():
+    st.subheader("Sign in")
+
+    flash = st.session_state.pop("flash", None)
+    if flash:
+        st.success(flash)
+
+    with st.form("login_form"):
+        username = st.text_input(
+            "Username",
+            value=st.session_state.pop("prefill_username", ""),
+        )
+        category = st.selectbox(
+            "Sign in as",
+            list(ROLE_LABELS.keys()),
+            format_func=lambda r: ROLE_LABELS[r],
+        )
+        password = st.text_input("Password", type="password")
+        submitted = st.form_submit_button("Sign in", use_container_width=True)
+
+    if submitted:
+        user = authenticate(username.strip(), password)
+        if user and normalize_role(user.get("role")) != category:
+            st.error(
+                f"This account is not a {ROLE_LABELS[category]} account. "
+                "Please choose the correct category."
+            )
+        elif user:
+            st.session_state.user = user
+            if user.get("preferred_language") in LANG_META:
+                st.session_state.lang = user["preferred_language"]
+            st.success("Signed in successfully.")
+            st.rerun()
+        else:
+            st.error("Incorrect username/password or inactive account.")
+
+# --------------------------------------------------
+# REGISTRATION PANEL
+# --------------------------------------------------
+
+def register_panel():
+    st.subheader("Create account")
+
+    with st.form("register_form"):
+        category = st.selectbox(
+            "Register as",
+            REGISTERABLE_ROLES,
+            format_func=lambda r: ROLE_LABELS[r],
+        )
+        username = st.text_input("Username (at least 3 characters)")
+        email = st.text_input("Email (optional)")
+        password = st.text_input(
+            "Password (at least 10 characters)",
+            type="password",
+        )
+        confirm = st.text_input("Confirm password", type="password")
+        submitted = st.form_submit_button(
+            "Create account",
+            use_container_width=True,
+        )
+
+    if submitted:
+        if category not in REGISTERABLE_ROLES:
+            st.error("Invalid account category.")
+        elif password != confirm:
+            st.error("Passwords do not match.")
+        else:
+            try:
+                create_user(
+                    username.strip(),
+                    password,
+                    email.strip(),
+                    category,
+                )
+            except Exception as exc:
+                st.error(str(exc))
+            else:
+                # Send the new user straight to the Sign in view.
+                st.session_state["auth_view_next"] = "Sign in"
+                st.session_state["prefill_username"] = username.strip()
+                st.session_state["flash"] = (
+                    "Account created. You can now sign in."
+                )
+                st.rerun()
+
+# --------------------------------------------------
+# MAIN APPLICATION
+# --------------------------------------------------
 
 st.markdown(
-    """
-    <style>
-      .block-container {
-        padding-bottom: 5.5rem;
-      }
-      [data-testid="stHeaderActionElements"] {
-        display: none;
-      }
-    </style>
+    f"""
+    <div class="au-hero ai-ustad-text" dir="{lang_cfg["dir"]}">
+      <h1>📘 AI Ustad</h1>
+      <p>Multilingual AI learning assistant &amp; teaching-post preparation
+      (KPK Classes 5–10)</p>
+    </div>
     """,
     unsafe_allow_html=True,
 )
 
-admin = require_roles("admin", "super_admin", "reviewer")
-st.title("Administration")
+# --------------------------------------------------
+# USER DASHBOARD OR AUTHENTICATION
+# --------------------------------------------------
 
-if admin["role"] == "reviewer":
-    tabs = st.tabs(["Review resources", "Review questions"])
+user = st.session_state.get("user")
+
+if user:
+    if not GROQ_API_KEY:
+        st.warning(
+            "Groq API key is not configured. Saved content and quizzes "
+            "still work; live AI answers and MCQ generation need GROQ_API_KEY."
+        )
+
+    st.success(f"Welcome, {user['username']} · Role: {user['role']}")
+
+    col1, col2 = st.columns(2, gap="medium")
+    with col1:
+        st.markdown(
+            """
+            <div class="au-card ai-ustad-text">
+              <div class="au-card-icon">🎓</div>
+              <h3>Teaching-post &amp; KPK prep</h3>
+              <p>Select KPK Classes 5–10, subject and chapter for summaries,
+              revision notes and practice MCQs.</p>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+    with col2:
+        st.markdown(
+            """
+            <div class="au-card au-card-alt ai-ustad-text">
+              <div class="au-card-icon">📖</div>
+              <h3>Textbook AI Tutor</h3>
+              <p>Ask textbook-grounded questions, check page references
+              and review explanations.</p>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+
+    if st.button("Sign out"):
+        st.session_state.pop("user", None)
+        st.rerun()
 else:
-    tabs = st.tabs(
-        ["Job catalogue", "Resources", "Users", "Audit log", "Review resources"]
+    # Apply a pending view change (e.g. after registration) before the
+    # switch is created, so Streamlit allows updating its value.
+    if "auth_view_next" in st.session_state:
+        st.session_state["auth_view"] = st.session_state.pop("auth_view_next")
+    st.session_state.setdefault("auth_view", "Sign in")
+
+    auth_view = st.radio(
+        "Account",
+        ["Sign in", "Register"],
+        horizontal=True,
+        label_visibility="collapsed",
+        key="auth_view",
     )
+    st.markdown('<div class="au-auth-gap"></div>', unsafe_allow_html=True)
 
-if admin["role"] != "reviewer":
-    with tabs[0]:
-        st.subheader("Add job catalogue records")
+    if auth_view == "Sign in":
+        login_panel()
+    else:
+        register_panel()
 
-        with st.form("category_form"):
-            name = st.text_input("New job category")
-            desc = st.text_input("Description")
-            save = st.form_submit_button("Add category")
-        if save and name.strip():
-            try:
-                with get_db() as conn:
-                    conn.execute(
-                        "INSERT INTO job_categories(name,description) VALUES (?,?)",
-                        (name.strip(), desc),
-                    )
-                log_action(admin["id"], "create_category", name)
-                st.success("Category added.")
-            except Exception as exc:
-                st.error(str(exc))
+# --------------------------------------------------
+# FIRST-TIME SETUP (ADMINS ONLY)
+# --------------------------------------------------
 
-        with st.form("org_form"):
-            org = st.text_input("Recruiting organisation / testing agency (e.g. ETEA)")
-            jurisdiction = st.text_input("Jurisdiction")
-            org_save = st.form_submit_button("Add organisation")
-        if org_save and org.strip():
-            try:
-                with get_db() as conn:
-                    conn.execute(
-                        "INSERT INTO organisations(name,jurisdiction) VALUES (?,?)",
-                        (org.strip(), jurisdiction),
-                    )
-                log_action(admin["id"], "create_organisation", org)
-                st.success("Organisation added.")
-            except Exception as exc:
-                st.error(str(exc))
-
-        with st.form("post_form"):
-            with get_db() as conn:
-                cats = conn.execute(
-                    "SELECT * FROM job_categories ORDER BY name"
-                ).fetchall()
-                orgs = conn.execute(
-                    "SELECT * FROM organisations ORDER BY name"
-                ).fetchall()
-            cat_map = {x["name"]: x["id"] for x in cats}
-            org_map = {x["name"]: x["id"] for x in orgs}
-            cat_name = st.selectbox("Category", list(cat_map))
-            org_name = st.selectbox("Organisation", list(org_map))
-            post_title = st.text_input("Post title")
-            post_desc = st.text_area("Post description")
-            syllabus_status = st.selectbox(
-                "Syllabus status",
-                [
-                    "Official-source verified",
-                    "Admin-added",
-                    "User-provided",
-                    "Provisional",
-                ],
-            )
-            post_save = st.form_submit_button("Add post")
-        if post_save and post_title.strip():
-            with get_db() as conn:
-                cur = conn.execute(
-                    """
-                    INSERT INTO job_posts(
-                        category_id,organisation_id,title,description,syllabus_status
-                    )
-                    VALUES (?,?,?,?,?)
-                    """,
-                    (
-                        cat_map[cat_name],
-                        org_map[org_name],
-                        post_title.strip(),
-                        post_desc,
-                        syllabus_status,
-                    ),
-                )
-                post_id = cur.lastrowid
-                conn.execute(
-                    """
-                    INSERT INTO syllabi(
-                        post_id,title,source_type,verification_status
-                    )
-                    VALUES (?,?,?,?)
-                    """,
-                    (
-                        post_id,
-                        "General / custom syllabus",
-                        "Admin-added",
-                        syllabus_status,
-                    ),
-                )
-            log_action(admin["id"], "create_job_post", post_title)
-            st.success("Post and starter syllabus added. Add subjects and chapters below.")
-
-        st.markdown("#### Add subject, chapter and topic")
-        with get_db() as conn:
-            syllabus_rows = conn.execute(
-                """
-                SELECT s.id, s.title, p.title AS post_title
-                FROM syllabi s
-                JOIN job_posts p ON p.id=s.post_id
-                ORDER BY p.title
-                """
-            ).fetchall()
-        if syllabus_rows:
-            smap = {
-                f"{r['post_title']} — {r['title']} (#{r['id']})": r["id"]
-                for r in syllabus_rows
-            }
-            selected_syllabus = st.selectbox("Syllabus", list(smap))
-            with get_db() as conn:
-                subjects = conn.execute(
-                    "SELECT * FROM subjects WHERE syllabus_id=?",
-                    (smap[selected_syllabus],),
-                ).fetchall()
-            with st.form("subject_form"):
-                subject_name = st.text_input("Subject name")
-                subject_save = st.form_submit_button("Add subject")
-            if subject_save and subject_name.strip():
-                with get_db() as conn:
-                    conn.execute(
-                        "INSERT INTO subjects(syllabus_id,title) VALUES (?,?)",
-                        (smap[selected_syllabus], subject_name.strip()),
-                    )
-                st.success("Subject added.")
-            if subjects:
-                subj_map = {x["title"]: x["id"] for x in subjects}
-                selected_subject = st.selectbox("Subject for chapter", list(subj_map))
-                with st.form("chapter_form"):
-                    chapter_name = st.text_input("Chapter name")
-                    chapter_save = st.form_submit_button("Add chapter")
-                if chapter_save and chapter_name.strip():
-                    with get_db() as conn:
-                        conn.execute(
-                            "INSERT INTO chapters(subject_id,title) VALUES (?,?)",
-                            (subj_map[selected_subject], chapter_name.strip()),
-                        )
-                    st.success("Chapter added.")
-                with get_db() as conn:
-                    chapter_rows = conn.execute(
-                        "SELECT * FROM chapters WHERE subject_id=?",
-                        (subj_map[selected_subject],),
-                    ).fetchall()
-                if chapter_rows:
-                    ch_map = {x["title"]: x["id"] for x in chapter_rows}
-                    selected_chapter = st.selectbox("Chapter for topic", list(ch_map))
-                    with st.form("topic_form"):
-                        topic_name = st.text_input("Topic name")
-                        topic_save = st.form_submit_button("Add topic")
-                    if topic_save and topic_name.strip():
-                        with get_db() as conn:
-                            conn.execute(
-                                "INSERT INTO topics(chapter_id,title) VALUES (?,?)",
-                                (ch_map[selected_chapter], topic_name.strip()),
-                            )
-                        st.success("Topic added.")
-
-    with tabs[1]:
-        st.subheader("Upload and manage resources")
-        with st.form("resource_upload", clear_on_submit=True):
-            title = st.text_input("Resource title")
-            rtype = st.selectbox(
-                "Resource type",
-                [
-                    "Past paper",
-                    "Preparation guide",
-                    "Book",
-                    "Study notes",
-                    "Solved paper",
-                    "Syllabus",
-                    "Recruitment advertisement",
-                    "Practice resource",
-                ],
-            )
-            agency = st.text_input("Testing agency / organisation (e.g. ETEA)")
-            category = st.text_input("Job category")
-            post = st.text_input("Post title")
-            subject = st.text_input("Subject")
-            chapter = st.text_input("Chapter")
-            topic = st.text_input("Topic")
-            class_level = st.selectbox(
-                "Class (KPK)", ["", "5", "6", "7", "8", "9", "10"]
-            )
-            board = st.text_input("Board / Publisher", value="KPK")
-            year = st.text_input("Year")
-            language = st.selectbox(
-                "Language", ["English", "Urdu", "Pashto", "Multiple"]
-            )
-            edition = st.text_input("Edition")
-            description = st.text_area("Description")
-            source_url = st.text_input("Source URL or reference")
-            source_status = st.selectbox(
-                "Source status",
-                [
-                    "Official-source verified",
-                    "Admin-reviewed",
-                    "User-submitted",
-                    "Unverified",
-                    "AI-generated",
-                ],
-            )
-            permission = st.selectbox(
-                "Copyright / permission status",
-                [
-                    "Permission confirmed",
-                    "Publicly available with permitted use",
-                    "Link only / do not redistribute",
-                    "Needs review",
-                ],
-            )
-            visibility = st.selectbox("Visibility", ["Private", "Public"])
-            uploaded = st.file_uploader(
-                "PDF file (optional if providing source URL)", type=["pdf"]
-            )
-            use_ai = st.checkbox("Allow as RAG source after publication")
-            use_quiz = st.checkbox("Allow as quiz-generation source after publication")
-            upload_submit = st.form_submit_button("Save as draft")
-
-        if upload_submit:
-            try:
-                if not title.strip():
-                    raise ValueError("Resource title is required.")
-                path = ""
-                if uploaded:
-                    raw = validate_pdf_upload(uploaded)
-                    path_obj = (
-                        RESOURCE_DIR
-                        / f"resource_{uuid.uuid4().hex}_{safe_filename(uploaded.name)}"
-                    )
-                    path_obj.write_bytes(raw)
-                    path = str(path_obj)
-                if not path and not source_url.strip():
-                    raise ValueError("Upload a PDF or provide a source URL.")
-
-                now = utc_now()
-                with get_db() as conn:
-                    cur = conn.execute(
-                        """
-                        INSERT INTO resources(
-                            title,resource_type,description,file_path,agency,job_category,
-                            post_title,subject,chapter,topic,class_level,board,year,language,
-                            edition,source_url,source_status,permission_status,visibility,
-                            review_status,uploaded_by,use_for_ai,use_for_quiz,created_at,updated_at
-                        )
-                        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'Draft',?,?,?,?,?)
-                        """,
-                        (
-                            title.strip(),
-                            rtype,
-                            description,
-                            path,
-                            agency,
-                            category,
-                            post,
-                            subject,
-                            chapter,
-                            topic,
-                            class_level,
-                            board.strip() or "KPK",
-                            year,
-                            language,
-                            edition,
-                            source_url.strip(),
-                            source_status,
-                            permission,
-                            visibility,
-                            admin["id"],
-                            int(use_ai),
-                            int(use_quiz),
-                            now,
-                            now,
-                        ),
-                    )
-                    rid = cur.lastrowid
-                    if path:
-                        conn.execute(
-                            """
-                            INSERT INTO resource_versions(
-                                resource_id,version_number,file_path,change_note,uploaded_by,created_at
-                            )
-                            VALUES (?,?,?,?,?,?)
-                            """,
-                            (rid, 1, path, "Initial upload", admin["id"], now),
-                        )
-                log_action(admin["id"], "upload_resource", str(rid), title)
-                st.success(
-                    f"Resource #{rid} saved as Draft. It is not visible to learners until reviewed and published."
-                )
-            except Exception as exc:
-                st.error(str(exc))
-
-    with tabs[2]:
-        st.subheader("Create user account")
-        with st.form("create_user"):
-            uname = st.text_input("Username")
-            email = st.text_input("Email")
-            pwd = st.text_input("Temporary password (10+ characters)", type="password")
-            role_choices = (
-                ["learner", "reviewer", "admin"]
-                if admin["role"] == "super_admin"
-                else ["learner", "reviewer"]
-            )
-            role = st.selectbox("Role", role_choices)
-            user_submit = st.form_submit_button("Create user")
-        if user_submit:
-            try:
-                create_user(
-                    uname,
-                    pwd,
-                    email,
-                    role,
-                    st.session_state.get("lang", "English"),
-                )
-                log_action(admin["id"], "create_user", uname, role)
-                st.success("User created.")
-            except Exception as exc:
-                st.error(str(exc))
-
-        with get_db() as conn:
-            users = conn.execute(
-                "SELECT id,username,email,role,is_active,created_at FROM users ORDER BY id DESC"
-            ).fetchall()
-        st.dataframe([dict(x) for x in users], use_container_width=True)
-
-    with tabs[3]:
-        if admin["role"] == "super_admin":
-            with get_db() as conn:
-                logs = conn.execute(
-                    "SELECT * FROM audit_logs ORDER BY id DESC LIMIT 200"
-                ).fetchall()
-            st.dataframe([dict(x) for x in logs], use_container_width=True)
-        else:
-            st.info("Audit logs are restricted to the super administrator.")
-
-    review_tab = tabs[4]
-else:
-    review_tab = tabs[0]
-
-with review_tab:
-    st.subheader("Review and publish resources")
-    with get_db() as conn:
-        pending = conn.execute(
+if user and user.get("role") in ("admin", "super_admin"):
+    with st.expander("First-time setup", expanded=False):
+        st.markdown(
             """
-            SELECT * FROM resources
-            WHERE review_status IN ('Draft','Pending Review')
-            ORDER BY id DESC
+            1. Configure your environment variables.
+            2. Add your Groq API key.
+            3. Set a strong administrator password.
+            4. Install dependencies using requirements.txt.
+            5. Deploy the application.
+            6. The first run creates the administrator account
+               if BOOTSTRAP_ADMIN_PASSWORD is configured.
             """
-        ).fetchall()
-    if not pending:
-        st.info("No resources are waiting for review.")
-    perm_choices = [
-        "Permission confirmed",
-        "Publicly available with permitted use",
-        "Link only / do not redistribute",
-        "Needs review",
-    ]
-    for r in pending:
-        with st.expander(f"#{r['id']} · {r['title']} · {r['resource_type']}"):
-            st.write(
-                f"Class: {r['class_level'] or 'N/A'} | Board: {r['board'] or 'KPK'} | Agency: {r['agency']} | Year: {r['year']}"
-            )
-            st.write(
-                f"Source status: {r['source_status']} | Permission: {r['permission_status']}"
-            )
-            st.write(f"Source: {r['source_url'] or 'Uploaded PDF'}")
-            default_perm = (
-                r["permission_status"]
-                if r["permission_status"] in perm_choices
-                else "Needs review"
-            )
-            new_perm = st.selectbox(
-                "Permission status",
-                perm_choices,
-                index=perm_choices.index(default_perm),
-                key=f"perm_{r['id']}",
-            )
-            decision = st.selectbox(
-                "Decision",
-                ["Pending Review", "Published", "Rejected"],
-                key=f"decision_{r['id']}",
-            )
-            if st.button("Save review decision", key=f"review_{r['id']}"):
-                if decision == "Published" and new_perm in (
-                    "Needs review",
-                    "Link only / do not redistribute",
-                ):
-                    st.error(
-                        "Resolve permission status before publishing a downloadable resource."
-                    )
-                else:
-                    with get_db() as conn:
-                        conn.execute(
-                            """
-                            UPDATE resources
-                            SET permission_status=?, review_status=?, updated_at=?
-                            WHERE id=?
-                            """,
-                            (new_perm, decision, utc_now(), r["id"]),
-                        )
-                    log_action(
-                        admin["id"],
-                        "review_resource",
-                        str(r["id"]),
-                        f"{decision} ({new_perm})",
-                    )
-                    st.success(f"Resource marked {decision}.")
-                    st.rerun()
-
-if admin["role"] == "reviewer":
-    with tabs[1]:
-        st.subheader("Review pending MCQs")
-        with get_db() as conn:
-            pending_qs = conn.execute(
-                "SELECT * FROM questions WHERE approved=0 ORDER BY id DESC LIMIT 50"
-            ).fetchall()
-        if not pending_qs:
-            st.info("No questions waiting for review.")
-        for q in pending_qs:
-            with st.expander(
-                f"Q#{q['id']} · {q['subject']} · {q['chapter']} ({q['source_type']})"
-            ):
-                st.write(q["stem"])
-                st.caption(
-                    f"Correct: {q['correct_answer']} | Ref: {q['source_reference'] or 'N/A'}"
-                )
-                if st.button("Approve MCQ", key=f"approve_q_{q['id']}"):
-                    with get_db() as conn:
-                        conn.execute(
-                            "UPDATE questions SET approved=1 WHERE id=?", (q["id"],)
-                        )
-                    log_action(
-                        admin["id"], "approve_question", str(q["id"]), q["chapter"]
-                    )
-                    st.success("MCQ approved.")
-                    st.rerun()
+        )
