@@ -14,10 +14,32 @@ st.set_page_config(
     layout="wide",
 )
 
+# Per-language display settings (direction, alignment, fonts, size).
 LANG_META = {
-    "English": {"dir": "ltr", "align": "left"},
-    "Urdu": {"dir": "rtl", "align": "right"},
-    "Pashto": {"dir": "rtl", "align": "right"},
+    "English": {
+        "dir": "ltr",
+        "align": "left",
+        "body_font": "'Plus Jakarta Sans', system-ui, sans-serif",
+        "head_font": "'Bricolage Grotesque', 'Plus Jakarta Sans', sans-serif",
+        "size": "1rem",
+        "lh": "1.6",
+    },
+    "Urdu": {
+        "dir": "rtl",
+        "align": "right",
+        "body_font": "'Noto Nastaliq Urdu', 'Noto Naskh Arabic', serif",
+        "head_font": "'Noto Nastaliq Urdu', 'Noto Naskh Arabic', serif",
+        "size": "1.12rem",
+        "lh": "2.2",
+    },
+    "Pashto": {
+        "dir": "rtl",
+        "align": "right",
+        "body_font": "'Noto Naskh Arabic', 'Noto Nastaliq Urdu', serif",
+        "head_font": "'Noto Naskh Arabic', 'Noto Nastaliq Urdu', serif",
+        "size": "1.2rem",
+        "lh": "1.9",
+    },
 }
 
 st.session_state.setdefault("lang", "English")
@@ -25,23 +47,306 @@ st.session_state.setdefault("mode", "School Study")
 
 lang_cfg = LANG_META.get(st.session_state.lang, LANG_META["English"])
 
-st.markdown(
-    f"""
-    <style>
-      .block-container {{
-        padding-bottom: 5.5rem;
-      }}
-      [data-testid="stHeaderActionElements"] {{
-        display: none;
-      }}
-      .ai-ustad-text {{
-        direction: {lang_cfg["dir"]};
-        text-align: {lang_cfg["align"]};
-      }}
-    </style>
-    """,
-    unsafe_allow_html=True,
+# --------------------------------------------------
+# DESIGN SYSTEM (CSS)
+# Ink green + pencil yellow + margin red, taken from a school exercise book.
+# Works in both light and dark Streamlit themes.
+# --------------------------------------------------
+
+BASE_CSS = """
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&family=Plus+Jakarta+Sans:wght@400;500;600;700&family=Noto+Naskh+Arabic:wght@400;600;700&family=Noto+Nastaliq+Urdu:wght@400;600&display=swap');
+
+:root {
+  --au-ink: #0F3D36;
+  --au-ink-2: #165247;
+  --au-leaf: #1FA37A;
+  --au-leaf-dark: #168561;
+  --au-pencil: #F2B33D;
+  --au-margin: #E4675A;
+  --au-line: color-mix(in srgb, currentColor 16%, transparent);
+  --au-soft: color-mix(in srgb, currentColor 5%, transparent);
+  --au-radius: 14px;
+}
+
+/* ---------- Base layout ---------- */
+.stApp, .stApp :is(p, label, input, textarea, button, li, h2, h3, h4) {
+  font-family: 'Plus Jakarta Sans', system-ui, -apple-system, 'Segoe UI', sans-serif;
+}
+.block-container,
+[data-testid="stMainBlockContainer"] {
+  max-width: 880px;
+  margin-inline: auto;
+  padding-top: 2rem;
+  padding-bottom: 5.5rem;
+}
+[data-testid="stHeaderActionElements"],
+#MainMenu,
+footer {
+  display: none !important;
+}
+[data-testid="stHeader"] {
+  background: transparent;
+}
+
+/* ---------- Hero: exercise-book page ---------- */
+.au-hero {
+  position: relative;
+  overflow: hidden;
+  margin-bottom: 1.5rem;
+  padding: 2.2rem 2rem 2.2rem 5rem;
+  border-radius: 20px;
+  color: #F4FBF8;
+  background:
+    repeating-linear-gradient(
+      to bottom,
+      transparent 0 33px,
+      rgba(255, 255, 255, 0.08) 33px 34px
+    ),
+    var(--au-ink);
+  box-shadow: 0 12px 32px -12px rgba(15, 61, 54, 0.55);
+}
+.au-hero::before {              /* red margin line of a notebook */
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: 3.4rem;
+  width: 2px;
+  background: rgba(228, 103, 90, 0.7);
+}
+.au-hero h1 {
+  margin: 0;
+  padding: 0;
+  font-family: 'Bricolage Grotesque', 'Plus Jakarta Sans', sans-serif;
+  font-weight: 800;
+  font-size: clamp(2.1rem, 6vw, 3.1rem);
+  line-height: 1.1;
+  letter-spacing: -0.02em;
+  color: #FFFFFF;
+}
+.au-hero h1::after {            /* pencil stroke */
+  content: "";
+  display: block;
+  width: 64px;
+  height: 5px;
+  margin-top: 0.7rem;
+  border-radius: 3px;
+  background: var(--au-pencil);
+}
+.au-hero p {
+  margin: 0.9rem 0 0;
+  max-width: 34rem;
+  color: rgba(244, 251, 248, 0.82);
+}
+
+/* ---------- Language-aware text ---------- */
+.ai-ustad-text {
+  direction: __DIR__;
+  text-align: __ALIGN__;
+}
+.ai-ustad-text p,
+.ai-ustad-text h3 {
+  font-family: __BODY_FONT__;
+  font-size: __SIZE__;
+  line-height: __LH__;
+}
+.ai-ustad-text h3 {
+  font-family: __HEAD_FONT__;
+}
+
+/* ---------- Form controls ---------- */
+.stApp label p {
+  font-weight: 600;
+  font-size: 0.88rem;
+}
+[data-baseweb="select"] > div,
+[data-baseweb="input"],
+[data-baseweb="base-input"] {
+  border-radius: 10px !important;
+}
+[data-baseweb="input"],
+[data-baseweb="select"] > div {
+  border-color: var(--au-line) !important;
+  transition: border-color 0.15s, box-shadow 0.15s;
+}
+[data-baseweb="input"]:focus-within,
+[data-baseweb="select"] > div:focus-within {
+  border-color: var(--au-leaf) !important;
+  box-shadow: 0 0 0 3px rgba(31, 163, 122, 0.28);
+}
+
+[data-testid="stForm"] {
+  padding: 1.4rem 1.4rem 1.2rem;
+  border: 1px solid var(--au-line);
+  border-radius: 16px;
+  background: var(--au-soft);
+}
+
+/* Form submit = main action (filled). Other buttons = outline. */
+[data-testid="stFormSubmitButton"] button {
+  min-height: 2.9rem;
+  border: none;
+  border-radius: 10px;
+  font-weight: 700;
+  color: #FFFFFF;
+  background: var(--au-leaf);
+  transition: background 0.15s, transform 0.1s;
+}
+[data-testid="stFormSubmitButton"] button:hover {
+  background: var(--au-leaf-dark);
+  color: #FFFFFF;
+}
+[data-testid="stFormSubmitButton"] button:active {
+  transform: translateY(1px);
+}
+.stButton button {
+  min-height: 2.7rem;
+  padding-inline: 1.4rem;
+  border: 1.5px solid var(--au-leaf);
+  border-radius: 10px;
+  font-weight: 600;
+  background: transparent;
+  transition: background 0.15s;
+}
+.stButton button:hover {
+  border-color: var(--au-leaf);
+  background: rgba(31, 163, 122, 0.12);
+}
+
+/* ---------- Tabs as a segmented control ---------- */
+[data-baseweb="tab-list"] {
+  gap: 4px;
+  padding: 4px;
+  border-radius: 12px;
+  background: var(--au-soft);
+  border: 1px solid var(--au-line);
+}
+[data-baseweb="tab-highlight"],
+[data-baseweb="tab-border"] {
+  display: none !important;
+}
+button[role="tab"] {
+  flex: 1;
+  justify-content: center;
+  height: 2.6rem;
+  border-radius: 9px;
+  font-weight: 600;
+  transition: background 0.15s;
+}
+button[role="tab"][aria-selected="true"] {
+  background: var(--au-leaf);
+}
+button[role="tab"][aria-selected="true"] p {
+  color: #FFFFFF;
+}
+[data-baseweb="tab-panel"] {
+  padding-top: 1.2rem;
+}
+
+/* ---------- Expanders and alerts ---------- */
+[data-testid="stExpander"] details {
+  border: 1px solid var(--au-line);
+  border-radius: 12px;
+  background: var(--au-soft);
+}
+[data-testid="stExpander"] summary {
+  font-weight: 600;
+}
+[data-testid="stAlert"] {
+  border-radius: 12px;
+}
+
+/* ---------- Dashboard feature cards ---------- */
+.au-card {
+  height: 100%;
+  min-height: 11rem;
+  padding: 1.3rem 1.3rem 1.1rem;
+  border: 1px solid var(--au-line);
+  border-inline-start: 5px solid var(--au-leaf);
+  border-radius: 16px;
+  background: var(--au-soft);
+}
+.au-card.au-card-alt {
+  border-inline-start-color: var(--au-pencil);
+}
+.au-card-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.6rem;
+  height: 2.6rem;
+  margin-bottom: 0.6rem;
+  border-radius: 10px;
+  font-size: 1.4rem;
+  background: rgba(31, 163, 122, 0.16);
+}
+.au-card-alt .au-card-icon {
+  background: rgba(242, 179, 61, 0.22);
+}
+.au-card h3 {
+  margin: 0 0 0.4rem;
+  padding: 0;
+  font-size: 1.15rem;
+  font-weight: 700;
+}
+.au-card p {
+  margin: 0;
+  opacity: 0.85;
+}
+
+/* ---------- Accessibility ---------- */
+:focus-visible {
+  outline: 3px solid var(--au-pencil) !important;
+  outline-offset: 2px;
+}
+@media (prefers-reduced-motion: reduce) {
+  * { transition: none !important; }
+}
+
+/* ---------- Mobile ---------- */
+@media (max-width: 640px) {
+  .block-container,
+  [data-testid="stMainBlockContainer"] {
+    padding: 1rem 0.9rem 5.5rem;
+  }
+  .au-hero {
+    padding: 1.6rem 1.2rem 1.6rem 3.2rem;
+    border-radius: 16px;
+  }
+  .au-hero::before {
+    inset-inline-start: 2.1rem;
+  }
+  [data-testid="stForm"] {
+    padding: 1rem;
+  }
+  .au-card {
+    min-height: 0;
+  }
+}
+</style>
+"""
+
+# RTL hero: swap the notebook margin side by mirroring the padding.
+RTL_CSS = """
+<style>
+.au-hero[dir="rtl"] { padding: 2.2rem 5rem 2.2rem 2rem; }
+@media (max-width: 640px) {
+  .au-hero[dir="rtl"] { padding: 1.6rem 3.2rem 1.6rem 1.2rem; }
+}
+</style>
+"""
+
+css = (
+    BASE_CSS.replace("__DIR__", lang_cfg["dir"])
+    .replace("__ALIGN__", lang_cfg["align"])
+    .replace("__BODY_FONT__", lang_cfg["body_font"])
+    .replace("__HEAD_FONT__", lang_cfg["head_font"])
+    .replace("__SIZE__", lang_cfg["size"])
+    .replace("__LH__", lang_cfg["lh"])
 )
+st.markdown(css, unsafe_allow_html=True)
+if lang_cfg["dir"] == "rtl":
+    st.markdown(RTL_CSS, unsafe_allow_html=True)
 
 # --------------------------------------------------
 # DATABASE INITIALIZATION
@@ -117,13 +422,16 @@ def register_panel():
 # MAIN APPLICATION
 # --------------------------------------------------
 
-st.markdown('<div class="ai-ustad-text">', unsafe_allow_html=True)
-st.title("📘 AI Ustad")
-st.caption(
-    "Multilingual AI learning assistant & teaching-post preparation "
-    "(KPK Classes 5–10)"
+st.markdown(
+    f"""
+    <div class="au-hero ai-ustad-text" dir="{lang_cfg["dir"]}">
+      <h1>📘 AI Ustad</h1>
+      <p>Multilingual AI learning assistant &amp; teaching-post preparation
+      (KPK Classes 5–10)</p>
+    </div>
+    """,
+    unsafe_allow_html=True,
 )
-st.markdown("</div>", unsafe_allow_html=True)
 
 col_lang, col_mode = st.columns(2)
 with col_lang:
@@ -165,18 +473,30 @@ if user:
         f"Active settings: {st.session_state.lang} · {st.session_state.mode}"
     )
 
-    col1, col2 = st.columns(2)
+    col1, col2 = st.columns(2, gap="medium")
     with col1:
-        st.markdown("### Teaching-post & KPK prep")
-        st.write(
-            "Select KPK Classes 5–10, subject and chapter for summaries, "
-            "revision notes and practice MCQs."
+        st.markdown(
+            """
+            <div class="au-card ai-ustad-text">
+              <div class="au-card-icon">🎓</div>
+              <h3>Teaching-post &amp; KPK prep</h3>
+              <p>Select KPK Classes 5–10, subject and chapter for summaries,
+              revision notes and practice MCQs.</p>
+            </div>
+            """,
+            unsafe_allow_html=True,
         )
     with col2:
-        st.markdown("### Textbook AI Tutor")
-        st.write(
-            "Ask textbook-grounded questions, check page references "
-            "and review explanations."
+        st.markdown(
+            """
+            <div class="au-card au-card-alt ai-ustad-text">
+              <div class="au-card-icon">📖</div>
+              <h3>Textbook AI Tutor</h3>
+              <p>Ask textbook-grounded questions, check page references
+              and review explanations.</p>
+            </div>
+            """,
+            unsafe_allow_html=True,
         )
 
     if st.button("Sign out"):
