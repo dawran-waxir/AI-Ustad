@@ -382,6 +382,12 @@ with review_tab:
         ).fetchall()
     if not pending:
         st.info("No resources are waiting for review.")
+    perm_choices = [
+        "Permission confirmed",
+        "Publicly available with permitted use",
+        "Link only / do not redistribute",
+        "Needs review",
+    ]
     for r in pending:
         with st.expander(f"#{r['id']} · {r['title']} · {r['resource_type']}"):
             st.write(
@@ -391,13 +397,24 @@ with review_tab:
                 f"Source status: {r['source_status']} | Permission: {r['permission_status']}"
             )
             st.write(f"Source: {r['source_url'] or 'Uploaded PDF'}")
+            default_perm = (
+                r["permission_status"]
+                if r["permission_status"] in perm_choices
+                else "Needs review"
+            )
+            new_perm = st.selectbox(
+                "Permission status",
+                perm_choices,
+                index=perm_choices.index(default_perm),
+                key=f"perm_{r['id']}",
+            )
             decision = st.selectbox(
                 "Decision",
                 ["Pending Review", "Published", "Rejected"],
                 key=f"decision_{r['id']}",
             )
             if st.button("Save review decision", key=f"review_{r['id']}"):
-                if decision == "Published" and r["permission_status"] in (
+                if decision == "Published" and new_perm in (
                     "Needs review",
                     "Link only / do not redistribute",
                 ):
@@ -407,10 +424,19 @@ with review_tab:
                 else:
                     with get_db() as conn:
                         conn.execute(
-                            "UPDATE resources SET review_status=?,updated_at=? WHERE id=?",
-                            (decision, utc_now(), r["id"]),
+                            """
+                            UPDATE resources
+                            SET permission_status=?, review_status=?, updated_at=?
+                            WHERE id=?
+                            """,
+                            (new_perm, decision, utc_now(), r["id"]),
                         )
-                    log_action(admin["id"], "review_resource", str(r["id"]), decision)
+                    log_action(
+                        admin["id"],
+                        "review_resource",
+                        str(r["id"]),
+                        f"{decision} ({new_perm})",
+                    )
                     st.success(f"Resource marked {decision}.")
                     st.rerun()
 
