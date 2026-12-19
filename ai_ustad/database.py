@@ -1,10 +1,22 @@
+import hashlib
 import sqlite3
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from config import DATABASE_PATH, UPLOAD_DIR, RESOURCE_DIR
 
+
 def utc_now():
     return datetime.now(timezone.utc).isoformat()
+
+
+def compute_question_hash(stem: str, option_a: str = "", option_b: str = "", option_c: str = "", option_d: str = "") -> str:
+    normalized = " | ".join(
+        " ".join(part.lower().split())
+        for part in (stem, option_a, option_b, option_c, option_d)
+        if part
+    )
+    return hashlib.sha256(normalized.encode("utf-8")).hexdigest()
+
 
 @contextmanager
 def get_db():
@@ -20,6 +32,16 @@ def get_db():
         raise
     finally:
         conn.close()
+
+
+def _ensure_column(conn, table: str, column: str, definition: str):
+    existing = {
+        row["name"]
+        for row in conn.execute(f"PRAGMA table_info({table})").fetchall()
+    }
+    if column not in existing:
+        conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {definition}")
+
 
 def init_db():
     UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
@@ -84,6 +106,7 @@ def init_db():
       resource_type TEXT NOT NULL, description TEXT DEFAULT '', file_path TEXT DEFAULT '',
       agency TEXT DEFAULT '', job_category TEXT DEFAULT '', post_title TEXT DEFAULT '',
       subject TEXT DEFAULT '', chapter TEXT DEFAULT '', topic TEXT DEFAULT '',
+      class_level TEXT DEFAULT '', board TEXT DEFAULT 'KPK',
       year TEXT DEFAULT '', language TEXT DEFAULT 'English', edition TEXT DEFAULT '',
       source_url TEXT DEFAULT '', source_status TEXT DEFAULT 'Unverified',
       permission_status TEXT DEFAULT 'Needs review', visibility TEXT DEFAULT 'Private',
@@ -106,6 +129,7 @@ def init_db():
       subject TEXT DEFAULT '', chapter TEXT DEFAULT '', topic TEXT DEFAULT '',
       difficulty TEXT DEFAULT 'Medium', language TEXT DEFAULT 'English',
       source_type TEXT DEFAULT 'AI-generated practice', source_reference TEXT DEFAULT '',
+      question_hash TEXT DEFAULT '',
       created_by INTEGER, approved INTEGER DEFAULT 0, created_at TEXT NOT NULL,
       FOREIGN KEY(created_by) REFERENCES users(id)
     );
@@ -149,9 +173,19 @@ def init_db():
       created_at TEXT NOT NULL,
       FOREIGN KEY(actor_id) REFERENCES users(id)
     );
+    CREATE INDEX IF NOT EXISTS idx_chunks_doc_page
+      ON document_chunks(document_id, page_number);
+    CREATE INDEX IF NOT EXISTS idx_questions_chapter
+      ON questions(subject, chapter, difficulty, approved);
+    CREATE INDEX IF NOT EXISTS idx_attempts_user
+      ON quiz_attempts(user_id, submitted_at);
     """
     with get_db() as conn:
         conn.executescript(schema)
+        _ensure_column(conn, "resources", "class_level", "TEXT DEFAULT ''")
+        _ensure_column(conn, "resources", "board", "TEXT DEFAULT 'KPK'")
+        _ensure_column(conn, "questions", "question_hash", "TEXT DEFAULT ''")
+
         defaults = [
             ("Teaching / Education", "Teaching and education recruitment"),
             ("Administration and Management", "Administrative and management posts"),
@@ -164,13 +198,23 @@ def init_db():
             ("Revenue and Taxation", "Revenue and taxation posts"),
             ("General Competitive Examinations", "General competitive tests"),
         ]
-        conn.executemany("INSERT OR IGNORE INTO job_categories(name, description) VALUES (?,?)", defaults)
-        orgs = ["ETEA", "FPSC", "KPPSC", "PPSC", "SPSC", "BPSC", "AJKPSC", "NTS", "Department-specific"]
-        conn.executemany("INSERT OR IGNORE INTO organisations(name) VALUES (?)", [(x,) for x in orgs])
+        conn.executemany(
+            "INSERT OR IGNORE INTO job_categories(name, description) VALUES (?,?)",
+            defaults,
+        )
+        orgs = [
+            "ETEA", "FPSC", "KPPSC", "PPSC", "SPSC",
+            "BPSC", "AJKPSC", "NTS", "Department-specific",
+        ]
+        conn.executemany(
+            "INSERT OR IGNORE INTO organisations(name) VALUES (?)",
+            [(x,) for x in orgs],
+        )
+
 
 def log_action(actor_id, action, target="", details=""):
     with get_db() as conn:
         conn.execute(
             "INSERT INTO audit_logs(actor_id,action,target,details,created_at) VALUES (?,?,?,?,?)",
-            (actor_id, action, target, details, utc_now())
+            (actor_id, action, target, details, utc_now()),
         )
