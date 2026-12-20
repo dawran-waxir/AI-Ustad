@@ -31,16 +31,25 @@ def html(markup):
 
 def inject_css():
     css = CSS_PATH.read_text(encoding="utf-8")
-    mobile_fix = """
+    topbar_css = """
     [data-testid="stLayoutWrapper"] .st-key-topbar [data-testid="stHorizontalBlock"] {
         flex-wrap: nowrap;
         gap: 0.35rem;
     }
+    [data-testid="stLayoutWrapper"] .st-key-topbar .st-key-avatar,
+    [data-testid="stLayoutWrapper"] .st-key-topbar .st-key-avatar > div,
+    [data-testid="stLayoutWrapper"] .st-key-topbar .st-key-avatar [data-testid="stPopover"] {
+        width: auto !important;
+        min-width: max-content !important;
+        flex: 0 0 auto !important;
+    }
     [data-testid="stLayoutWrapper"] .st-key-topbar .st-key-avatar button,
     [data-testid="stLayoutWrapper"] .st-key-topbar .st-key-avatar [data-testid="stPopover"] > button {
-        white-space: nowrap;
-        min-width: max-content;
-        padding-inline: 0.65rem;
+        width: auto !important;
+        min-width: max-content !important;
+        max-width: none !important;
+        white-space: nowrap !important;
+        padding-inline: 0.7rem !important;
     }
     @media (max-width: 640px) {
         [data-testid="stLayoutWrapper"] .st-key-topbar [data-testid="stHorizontalBlock"] {
@@ -53,7 +62,7 @@ def inject_css():
         }
     }
     """
-    st.markdown(f"<style>{css}\n{mobile_fix}</style>", unsafe_allow_html=True)
+    st.markdown(f"<style>{css}\n{topbar_css}</style>", unsafe_allow_html=True)
 
 
 def page_header(title, subtitle=""):
@@ -85,7 +94,7 @@ def render_topbar(user):
     activities = recent_activities(user["id"], 3)
     fresh = any(time_ago(a["when"]).endswith(("just now", "m ago", "h ago")) for a in activities)
     with st.container(key="topbar"):
-        c_search, c_bell, c_gear, c_avatar = st.columns([6.6, 0.7, 0.7, 1.8], vertical_alignment="center")
+        c_search, c_bell, c_gear, c_avatar = st.columns([6.4, 0.7, 0.7, 2.2], vertical_alignment="center")
         with c_search:
             st.text_input("Search", key="global_query", placeholder="Search anything...",
                           label_visibility="collapsed", on_change=_on_search)
