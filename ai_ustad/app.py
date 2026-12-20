@@ -61,12 +61,11 @@ def register_panel():
             st.error("Could not create account. That username may already exist.")
 
 
-html(
-    hero_html(
-        title="AI Ustad",
-        subtitle="Multilingual learning, KPK syllabus practice, and testing-agency prep.",
-    )
-)
+try:
+    html(hero_html())
+except TypeError:
+    st.markdown("## AI Ustad")
+    st.caption("Multilingual learning, KPK syllabus practice, and testing-agency prep.")
 
 if not GROQ_API_KEY:
     st.caption("Tip: Add GROQ_API_KEY in Streamlit Secrets or environment to enable AI generation.")
