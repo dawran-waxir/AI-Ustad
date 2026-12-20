@@ -32,3 +32,11 @@ GROQ_MODEL = setting("GROQ_MODEL", "llama-3.3-70b-versatile")
 BOOTSTRAP_ADMIN_USERNAME = setting("BOOTSTRAP_ADMIN_USERNAME", "admin")
 BOOTSTRAP_ADMIN_PASSWORD = setting("BOOTSTRAP_ADMIN_PASSWORD", "")
 BOOTSTRAP_ADMIN_EMAIL = setting("BOOTSTRAP_ADMIN_EMAIL", "")
+
+# Security / e-mail (needed for "Forgot password" codes)
+APP_SECRET = setting("APP_SECRET", "")
+SMTP_HOST = setting("SMTP_HOST", "smtp.gmail.com")
+SMTP_PORT = int(setting("SMTP_PORT", "587"))
+SMTP_USER = setting("SMTP_USER", "")
+SMTP_PASSWORD = setting("SMTP_PASSWORD", "")
+SMTP_FROM = setting("SMTP_FROM", "") or SMTP_USER

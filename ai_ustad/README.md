@@ -19,7 +19,8 @@ Check the data helpers with `python tests_design.py` (no Streamlit needed).
 
 ## 1. Features in this MVP
 
-- Learner registration and sign-in with bcrypt password hashing.
+- Learner registration and sign-in with bcrypt password hashing. New members are signed in automatically and stay signed in on that device for 90 days (untick "Keep me signed in" on shared computers).
+- Forgot password: a 6-digit code is e-mailed (valid 15 min, 5 tries). Needs the `SMTP_*` settings. Admins can also reset any learner's password in Admin Panel > Users, and learners can change their password in Settings.
 - Roles: learner, reviewer, admin and super_admin.
 - Admin-managed job categories, recruiting organisations, posts, syllabi, subjects, chapters and topics.
 - English, Urdu and Pashto AI explanations through Groq.
@@ -52,6 +53,7 @@ Copy-Item .env.example .env
 ```
 
 Open `.env` and set:
+- `SMTP_USER` / `SMTP_PASSWORD` (Gmail address + Gmail *App password*) so the Forgot-password e-mails can be sent, and a long random `APP_SECRET`.
 - `GROQ_API_KEY` to your own Groq API key.
 - `BOOTSTRAP_ADMIN_PASSWORD` to a strong password of at least 10 characters.
 - Optionally change `GROQ_MODEL` if your Groq account supports a different model.
@@ -141,4 +143,4 @@ Use feature branches, small commits and pull requests. Never share the `.env` fi
 
 ## 10. Before production
 
-Implement persistent PostgreSQL/object storage, migrations, password reset, email verification, rate limiting, CSRF/session hardening, virus scanning, full resource-to-RAG integration, OCR, automated tests, backups, monitoring, privacy/retention controls and a security review.
+Implement persistent PostgreSQL/object storage, migrations, email verification, rate limiting, CSRF/session hardening, virus scanning, full resource-to-RAG integration, OCR, automated tests, backups, monitoring, privacy/retention controls and a security review.

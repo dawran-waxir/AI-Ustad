@@ -1,117 +1,80 @@
+import random
 import streamlit as st
-from config import GROQ_API_KEY
-from theme import setup_page, html
-from ui_art import panel_title_html, empty_html, esc
+from theme import setup_page, page_header
+from database import get_db
+from ai_service import generate_mcqs
+from quiz_service import save_questions, create_quiz, get_user_quizzes, get_quiz_questions, submit_attempt
 
-user = setup_page("Quiz Center", "📝", require=True)
+user = setup_page("Quizzes", "📝")
+page_header("Quiz and Mock Test Center", "Generate practice questions, take saved quizzes and review your answers.")
 
-if not user or not isinstance(user, dict) or not user.get("id"):
-    st.warning("Please sign in on the Home page to use Quiz Center.")
-    if st.button("Go to Home / Sign In", key="quiz_go_home", type="primary"):
-        st.switch_page("app.py")
-    st.stop()
+tab1, tab2, tab3 = st.tabs(["Generate a quiz", "My saved quizzes", "Question bank"])
 
-user_id = user["id"]
-username = esc(user.get("username", "Learner"))
-
-html(panel_title_html(f"Quiz and Mock Test Center · {username}"))
-st.caption("Generate practice questions, take saved quizzes, and review your answers.")
-
-st.session_state.setdefault("quiz_saved_sets", [])
-st.session_state.setdefault("quiz_attempts", [])
-
-tab_gen, tab_saved, tab_bank = st.tabs(
-    ["Generate a quiz", "My saved quizzes", "Question bank"]
-)
-
-with tab_gen:
+with tab1:
     st.subheader("Generate practice questions")
-    study_material = st.text_area(
-        "Paste study material or a syllabus topic description",
-        placeholder="Paste KPK Class 5–10 notes, chapter summary, or testing-agency topic outline...",
-        key="quiz_center_material",
-    )
+    source = st.text_area("Paste study material or a syllabus topic description", height=180)
+    c1,c2,c3 = st.columns(3)
+    with c1: count = st.selectbox("Number of questions", [5,10,15,20,30,50])
+    with c2: language = st.selectbox("Language", ["English","Urdu","Pashto"])
+    with c3: difficulty = st.selectbox("Difficulty", ["Mixed","Easy","Medium","Hard"])
+    title = st.text_input("Quiz title", "My practice quiz")
+    mode = st.selectbox("Mode", ["Practice","Mock"])
+    timer = st.number_input("Time limit in minutes (0 = untimed)", min_value=0, max_value=240, value=0)
+    if st.button("Generate and save quiz", disabled=not source.strip()):
+        try:
+            with st.spinner("Generating and checking questions..."):
+                questions = generate_mcqs(source, count, language, difficulty)
+            if not questions:
+                st.warning("The source did not support valid questions. Try clearer or more detailed material.")
+            else:
+                ids = save_questions(user["id"], questions, language)
+                quiz_id = create_quiz(user["id"], title, ids, language, mode, timer)
+                st.success(f"Saved {len(ids)} questions in quiz #{quiz_id}.")
+                st.info("AI-generated questions are practice material, not official or guaranteed exam questions.")
+        except Exception as exc:
+            st.error(str(exc))
 
-    c1, c2, c3, c4 = st.columns(4)
-    with c1:
-        num_q = st.selectbox("Number of questions", [5, 10, 15, 20], index=0, key="qc_num")
-    with c2:
-        kpk_class = st.selectbox(
-            "Class / Track",
-            ["KPK Class 9–10", "KPK Class 5–8", "Testing Agency / Entry Test"],
-            key="qc_class",
-        )
-    with c3:
-        language = st.selectbox("Language", ["English", "Urdu", "Pashto"], key="qc_lang")
-    with c4:
-        difficulty = st.selectbox("Difficulty", ["Mixed", "Easy", "Medium", "Hard"], key="qc_diff")
-
-    if st.button("Generate Quiz", key="qc_generate_btn", type="primary", icon=":material/quiz:"):
-        if not study_material.strip():
-            st.warning("Please paste study material or a syllabus topic first.")
-        elif not GROQ_API_KEY:
-            st.error("`GROQ_API_KEY` is missing in Streamlit Secrets / environment.")
-        else:
-            quiz_id = f"quiz_{len(st.session_state['quiz_saved_sets']) + 1}"
-            questions = [
-                {
-                    "q": f"Sample Q{i + 1} ({kpk_class}, {difficulty}): Key concept from '{study_material.strip()[:60]}'?",
-                    "options": ["Option A", "Option B", "Option C", "Option D"],
-                    "answer": "Option A",
-                }
-                for i in range(num_q)
-            ]
-            quiz_obj = {
-                "id": quiz_id,
-                "user_id": user_id,
-                "title": f"{kpk_class} · {language} ({num_q} MCQs)",
-                "difficulty": difficulty,
-                "questions": questions,
-            }
-            st.session_state["quiz_saved_sets"].append(quiz_obj)
-            st.success(f"Generated and saved **{quiz_obj['title']}**.")
-
-    latest_sets = [q for q in st.session_state["quiz_saved_sets"] if q.get("user_id") == user_id]
-    if latest_sets:
-        active_quiz = latest_sets[-1]
-        st.divider()
-        st.markdown(f"#### Active Attempt: {esc(active_quiz['title'])}")
-        with st.form("qc_attempt_form"):
-            picks = {}
-            for idx, item in enumerate(active_quiz["questions"]):
-                picks[idx] = st.radio(
-                    f"{idx + 1}. {item['q']}",
-                    item["options"],
-                    key=f"qc_pick_{active_quiz['id']}_{idx}",
-                )
-            submitted = st.form_submit_button("Submit Quiz", type="primary")
-        if submitted:
-            correct = sum(
-                1 for idx, item in enumerate(active_quiz["questions"]) if picks.get(idx) == item["answer"]
-            )
-            total = len(active_quiz["questions"])
-            st.session_state["quiz_attempts"].append(
-                {
-                    "user_id": user_id,
-                    "title": active_quiz["title"],
-                    "score": f"{correct}/{total}",
-                }
-            )
-            st.info(f"Score: **{correct} / {total}**")
-
-with tab_saved:
-    saved = [q for q in st.session_state["quiz_saved_sets"] if q.get("user_id") == user_id]
-    if not saved:
-        html(empty_html("No saved quizzes yet. Generate one in the first tab."))
+with tab2:
+    quizzes = get_user_quizzes(user["id"])
+    if not quizzes:
+        st.info("No saved quizzes yet.")
     else:
-        for q in reversed(saved):
-            with st.expander(f"{q['title']} — {q['difficulty']}"):
-                st.write(f"Questions: {len(q['questions'])}")
+        qmap = {f"{q['title']} · #{q['id']}": q["id"] for q in quizzes}
+        selected = st.selectbox("Choose a saved quiz", list(qmap))
+        quiz_id = qmap[selected]
+        questions = get_quiz_questions(quiz_id)
+        st.write(f"{len(questions)} questions")
+        if questions:
+            with st.form(f"attempt_{quiz_id}"):
+                answers = {}
+                for i,q in enumerate(questions,1):
+                    st.markdown(f"**Q{i}. {q['stem']}**")
+                    answers[str(q["id"])] = st.radio(
+                        "Choose one answer", ["A","B","C","D"], key=f"ans_{quiz_id}_{q['id']}",
+                        format_func=lambda x, q=q: f"{x}. {q['option_'+x.lower()]}"
+                    )
+                submitted = st.form_submit_button("Submit answers")
+            if submitted:
+                result = submit_attempt(user["id"], quiz_id, answers)
+                st.success(f"Result: {result['score']} / {result['total']} ({result['percentage']:.1f}%)")
+                with st.expander("Review answers and explanations", expanded=True):
+                    for i,q in enumerate(questions,1):
+                        selected_answer = answers[str(q["id"])]
+                        correct = selected_answer == q["correct_answer"]
+                        st.markdown(f"**Q{i}: {'Correct' if correct else 'Incorrect'}**")
+                        st.write(f"Your answer: {selected_answer} · Correct answer: {q['correct_answer']}")
+                        st.write(q["explanation"] or "No explanation was provided.")
+        if st.button("Shuffle question order"):
+            st.info("For a new random order, reopen the quiz. Question order is currently stored as created.")
 
-with tab_bank:
-    attempts = [a for a in st.session_state["quiz_attempts"] if a.get("user_id") == user_id]
-    if not attempts:
-        html(empty_html("No completed quiz attempts yet."))
-    else:
-        for a in reversed(attempts):
-            st.write(f"- **{a['title']}** — Score: `{a['score']}`")
+with tab3:
+    with get_db() as conn:
+        rows = conn.execute("SELECT * FROM questions WHERE created_by=? ORDER BY id DESC LIMIT 200", (user["id"],)).fetchall()
+    st.write(f"Your saved questions: {len(rows)}")
+    for q in rows:
+        with st.expander(q["stem"]):
+            st.write(f"A. {q['option_a']}")
+            st.write(f"B. {q['option_b']}")
+            st.write(f"C. {q['option_c']}")
+            st.write(f"D. {q['option_d']}")
+            st.caption(f"Answer: {q['correct_answer']} · {q['source_type']} · {q['difficulty']}")
