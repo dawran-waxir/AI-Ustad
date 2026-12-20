@@ -41,7 +41,8 @@ def parse_score_pct(score_str):
         return 0
 
 
-percentages = [parse_score_pct(a.get("score", "0/1")) for a in attempts]
+recent_attempts = attempts[-7:]
+percentages = [parse_score_pct(a.get("score", "0/1")) for a in recent_attempts]
 avg_score = round(sum(percentages) / len(percentages)) if percentages else 0
 
 m1, m2, m3 = st.columns(3)
@@ -50,18 +51,29 @@ m2.metric("Average Score", f"{avg_score}%" if attempts else "—")
 m3.metric("Saved Resources", len(resources))
 
 st.write("")
-bars = percentages[-7:] if percentages else [0, 0, 0, 0, 0, 0, 0]
-while len(bars) < 7:
-    bars.insert(0, 0)
+
+# Build (label, value) pairs expected by ui_art.progress_html
+bars = []
+missing = 7 - len(recent_attempts)
+for i in range(missing):
+    bars.append((f"#{i + 1}", 0))
+for idx, a in enumerate(recent_attempts, start=missing + 1):
+    label = str(a.get("title", f"Q{idx}"))[:8]
+    bars.append((label, parse_score_pct(a.get("score", "0/1"))))
 
 with st.container(key="panel_my_progress"):
     html(panel_title_html("Recent Score Trend"))
-    html(progress_html(avg_score, bars))
+    try:
+        html(progress_html(avg_score, bars))
+    except Exception:
+        st.progress(max(0, min(100, avg_score)) / 100)
+        for label, val in bars:
+            st.caption(f"{esc(label)}: {val}%")
     if not attempts:
         st.caption("Complete a quiz in Quiz Center and your score trend will appear here.")
     else:
         st.caption(
-            f"Showing last {min(len(attempts), 7)} attempt(s) out of {len(attempts)} total."
+            f"Showing last {len(recent_attempts)} attempt(s) out of {len(attempts)} total."
         )
 
 st.write("")
