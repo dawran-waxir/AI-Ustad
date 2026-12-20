@@ -760,25 +760,7 @@ hr {
   }
 }
 
-/* AI Ustad — Mobile navigation fix */
-@media (max-width: 768px) {
 
-  .st-key-topbar {
-    width: 100% !important;
-    margin-bottom: 1rem !important;
-  }
-
-  .st-key-topbar [data-testid="stHorizontalBlock"] {
-    display: flex !important;
-    flex-wrap: nowrap !important;
-    align-items: center !important;
-    gap: 6px !important;
-  }
-
-  .st-key-topbar [data-testid="stHorizontalBlock"] > [data-testid="column"] {
-    min-width: 0 !important;
-    padding: 0 !important;
-    flex-shrink: 0 !important;
   }
 
   .st-key-topbar [data-testid="stHorizontalBlock"] > [data-testid="column"]:first-child {
@@ -798,4 +780,8 @@ hr {
   .st-key-topbar input {
     min-height: 42px !important;
   }
+}
+/* AI Ustad — Mobile navigation fix */
+@media (max-width: 768px) {
+    /* Delete the entire block, including its closing brace */
 }
