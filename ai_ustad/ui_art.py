@@ -1,61 +1,63 @@
-  @media (max-width: 768px) {
-    /* Slim header strip so the toggle does not leave a tall blank band */
-    header[data-testid="stHeader"] {
-      height: 3.1rem !important;
-      min-height: 3.1rem !important;
-    }
+import html as _html
+import re
 
-    [data-testid="stSidebarCollapsedControl"] {
-      top: 0.45rem !important;
-      left: 0.65rem !important;
-      z-index: 50 !important;
-    }
 
-    .block-container {
-      padding-top: 0.65rem !important;
-      padding-left: 0.85rem !important;
-      padding-right: 0.85rem !important;
-    }
+def esc(value):
+    """HTML-escape text safely for template interpolation."""
+    return _html.escape("" if value is None else str(value), quote=True)
 
-    .st-key-topbar {
-      padding-left: 2.55rem !important;
-    }
 
-    .st-key-topbar [data-testid="stHorizontalBlock"] {
-      gap: 0.35rem !important;
-    }
+def compact(markup):
+    """Collapse extra indentation/newlines so Markdown doesn't treat HTML as code blocks."""
+    text = "" if markup is None else str(markup)
+    text = re.sub(r">\s+<", "><", text)
+    return text.strip()
 
-    .st-key-bell_on [data-testid="stPopover"] > button,
-    .st-key-bell_off [data-testid="stPopover"] > button,
-    .st-key-topbar [data-testid="stPageLink"] > a,
-    .st-key-avatar [data-testid="stPopover"] > button {
-      min-width: 2.25rem !important;
-      width: 2.25rem !important;
-      height: 2.25rem !important;
-    }
 
-    /* Prevent hero book/brain artwork from overlapping feature text on mobile */
-    .au-hero,
-    .au-hero * {
-      max-width: 100% !important;
-      box-sizing: border-box !important;
-    }
+def brand_html():
+    """Render the sidebar AI Ustad brand badge."""
+    return compact(
+        """
+        <div class="au-brand">
+            <div class="au-brand-icon">🎓</div>
+            <div class="au-brand-text">AI <span>Ustad</span></div>
+        </div>
+        """
+    )
 
-    .au-hero svg,
-    .au-hero img,
-    .au-hero canvas {
-      position: relative !important;
-      inset: auto !important;
-      display: block !important;
-      width: 100% !important;
-      height: auto !important;
-      margin-top: 1rem !important;
-      z-index: 0 !important;
-    }
 
-    .au-hero .au-features,
-    .au-hero [class*="feature"] {
-      position: relative !important;
-      z-index: 2 !important;
-    }
-  }
+def hero_html(subtitle="AI-Powered Learning Platform"):
+    """Render the hero card with feature list and artwork in normal mobile flow."""
+    return compact(
+        f"""
+        <div class="au-hero">
+            <div class="au-hero-brand">
+                <div class="au-hero-logo">🎓</div>
+                <div>
+                    <h1 class="au-hero-title">AI <span>Ustad</span></h1>
+                    <p class="au-hero-sub">{esc(subtitle)}</p>
+                </div>
+            </div>
+            <ul class="au-features">
+                <li>📄 AI Document Analysis</li>
+                <li>❓ Quiz Generation</li>
+                <li>📊 AI Summarization</li>
+                <li>🧠 Learning Analytics</li>
+            </ul>
+            <div class="au-hero-art">
+                <svg viewBox="0 0 320 150" width="100%" height="auto" role="img" aria-label="AI Ustad brain and book">
+                    <defs>
+                        <linearGradient id="auGlow" x1="0" y1="0" x2="0" y2="1">
+                            <stop offset="0%" stop-color="#38bdf8" stop-opacity="0.95"/>
+                            <stop offset="100%" stop-color="#1d4ed8" stop-opacity="0.6"/>
+                        </linearGradient>
+                    </defs>
+                    <rect x="45" y="96" width="230" height="34" rx="10" fill="url(#auGlow)" opacity="0.35"/>
+                    <path d="M55 112 Q160 92 265 112 L265 130 Q160 114 55 130 Z" fill="#93c5fd" opacity="0.85"/>
+                    <circle cx="160" cy="54" r="30" fill="#0ea5e9" opacity="0.28"/>
+                    <text x="160" y="64" text-anchor="middle" font-size="34">🧠</text>
+                </svg>
+            </div>
+        </div>
+        """
+    )
