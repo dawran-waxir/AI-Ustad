@@ -140,3 +140,22 @@ section[data-testid="stSidebar"] {
 def inject_modern_ui() -> None:
     """Inject global AI Ustad dark theme, sticky topbar, and responsive styles."""
     st.markdown(UI_THEME_CSS, unsafe_allow_html=True)
+
+
+def setup_page(
+    page_title: str = "AI Ustad",
+    layout: str = "wide",
+    initial_sidebar_state: str = "expanded",
+) -> None:
+    """Configure Streamlit page settings and inject the theme CSS."""
+    st.set_page_config(
+        page_title=page_title,
+        layout=layout,
+        initial_sidebar_state=initial_sidebar_state,
+    )
+    inject_modern_ui()
+
+
+def html(content: str) -> None:
+    """Render raw HTML inside Streamlit."""
+    st.markdown(content, unsafe_allow_html=True)
