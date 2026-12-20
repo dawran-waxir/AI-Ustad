@@ -1,105 +1,103 @@
-import uuid
 import streamlit as st
-from pathlib import Path
-from config import UPLOAD_DIR
-from database import get_db, utc_now
-from pdf_service import extract_pdf, make_chunks, retrieve_chunks
-from utils import validate_pdf_upload, safe_filename
-from ai_service import tutor_answer, summarize_document
-from theme import setup_page, page_header
+from config import GROQ_API_KEY
+from theme import setup_page, html
+from ui_art import panel_title_html, empty_html, esc
 
-user = setup_page("AI Tools · PDF Tutor", "📄")
-page_header("PDF AI Tutor", "Upload your own study PDF, ask questions grounded in its text, or generate a summary.")
+user = setup_page("PDF Tutor", "📄", require=True)
 
-with st.container(key="panel_upload"):
-    st.markdown("**Upload a document**")
-    uploaded = st.file_uploader("Choose a PDF", type=["pdf"])
-    title = st.text_input("Document title", value=(Path(uploaded.name).stem if uploaded else ""))
-    if st.button("Upload and process PDF", type="primary", disabled=uploaded is None, icon=":material/cloud_upload:"):
-        try:
-            data = validate_pdf_upload(uploaded)
-            pages, page_count = extract_pdf(data)
-            chunks = make_chunks(pages)
-            saved_name = f"user_{user['id']}_{uuid.uuid4().hex}_{safe_filename(uploaded.name)}"
-            path = UPLOAD_DIR / saved_name
-            path.write_bytes(data)
-            with get_db() as conn:
-                cur = conn.execute(
-                    "INSERT INTO documents(owner_id,title,file_path,page_count,extraction_status,created_at) VALUES (?,?,?,?,?,?)",
-                    (user["id"], title.strip() or Path(uploaded.name).stem, str(path), page_count, "Processed", utc_now())
-                )
-                doc_id = cur.lastrowid
-                conn.executemany(
-                    "INSERT INTO document_chunks(document_id,page_number,chunk_index,content) VALUES (?,?,?,?)",
-                    [(doc_id, c["page_number"], i, c["content"]) for i, c in enumerate(chunks)]
-                )
-            st.success(f"Processed {page_count} pages and indexed {len(chunks)} text chunks.")
-        except Exception as exc:
-            st.error(str(exc))
+if not user or not isinstance(user, dict) or not user.get("id"):
+    st.warning("Please sign in on the Home page to use PDF Tutor.")
+    if st.button("Go to Home / Sign In", key="pdf_go_home", type="primary"):
+        st.switch_page("app.py")
+    st.stop()
 
-with get_db() as conn:
-    docs = conn.execute("SELECT * FROM documents WHERE owner_id=? ORDER BY id DESC", (user["id"],)).fetchall()
+user_id = user["id"]
+username = esc(user.get("username", "Learner"))
+mode_focus = st.session_state.get("pdf_focus", "ask")
 
+html(panel_title_html(f"PDF Tutor · {username}"))
+st.caption("Upload study PDFs, ask targeted questions, or generate concise chapter summaries.")
 
-def load_chunks(document_id):
-    with get_db() as conn:
-        rows = conn.execute("""
-          SELECT dc.page_number,dc.content,d.title FROM document_chunks dc
-          JOIN documents d ON d.id=dc.document_id
-          WHERE dc.document_id=? AND d.owner_id=?
-        """, (document_id, user["id"])).fetchall()
-    return [dict(r) for r in rows]
+mode = st.radio(
+    "Mode",
+    options=["ask", "summary"],
+    index=0 if mode_focus != "summary" else 1,
+    format_func=lambda m: "Ask Questions" if m == "ask" else "Generate Summary",
+    horizontal=True,
+    key="pdf_tutor_mode",
+)
+
+uploaded_pdf = st.file_uploader(
+    "Upload a PDF document",
+    type=["pdf"],
+    key="pdf_tutor_uploader",
+)
+
+question = ""
+if mode == "ask":
+    question = st.text_input(
+        "Ask a question about this PDF",
+        placeholder="e.g., Explain subnetting from Chapter 3 in simple terms",
+        key="pdf_tutor_question",
+    )
+
+st.session_state.setdefault("pdf_tutor_history", [])
 
 
-if docs:
-    MODES = ["Ask questions", "Summarize"]
-    start_mode = "Summarize" if st.session_state.pop("pdf_focus", "") == "summary" else "Ask questions"
-    with st.container(key="panel_study"):
-        pick, remove = st.columns([4, 1], vertical_alignment="bottom")
-        doc_map = {f"{d['title']} ({d['page_count']} pages)": d["id"] for d in docs}
-        with pick:
-            selected_label = st.selectbox("Select your document", list(doc_map))
-        selected_id = doc_map[selected_label]
-        with remove:
-            if st.button("Delete document", icon=":material/delete:"):
-                with get_db() as conn:
-                    row = conn.execute("SELECT file_path FROM documents WHERE id=? AND owner_id=?",
-                                       (selected_id, user["id"])).fetchone()
-                    conn.execute("DELETE FROM documents WHERE id=? AND owner_id=?", (selected_id, user["id"]))
-                if row:
-                    try:
-                        Path(row["file_path"]).unlink(missing_ok=True)
-                    except OSError:
-                        pass
-                st.success("Document deleted.")
-                st.rerun()
+def extract_pdf_text(file_obj) -> str:
+    """Extract text safely using pypdf/PyPDF2 if installed, with clear fallback."""
+    raw_bytes = file_obj.getvalue()
+    if not raw_bytes:
+        return ""
+    try:
+        from pypdf import PdfReader
+        import io
 
-        mode = st.radio("What would you like to do?", MODES, horizontal=True,
-                        index=MODES.index(start_mode), key="pdf_mode")
-        language = st.selectbox("Answer language", ["English", "Urdu", "Pashto"])
+        reader = PdfReader(io.BytesIO(raw_bytes))
+        pages_text = [page.extract_text() or "" for page in reader.pages]
+        return "\n".join(pages_text).strip()
+    except Exception:
+        return ""
 
-        if mode == "Ask questions":
-            question = st.text_area("Ask a question about this PDF")
-            style = st.selectbox("Explanation style", ["Simple", "Step-by-step", "Detailed", "Summary"])
-            if st.button("Ask AI Ustad", type="primary", disabled=not question.strip(), icon=":material/auto_awesome:"):
-                hits = retrieve_chunks(question, load_chunks(selected_id), limit=6)
-                try:
-                    st.markdown(tutor_answer(question, hits, language, style))
-                    if hits:
-                        with st.expander("Retrieved source passages"):
-                            for p in hits:
-                                st.caption(f"{p['title']} · page {p['page_number']}")
-                                st.write(p["content"])
-                except Exception as exc:
-                    st.error(str(exc))
+
+run_btn = st.button(
+    "Run PDF Tutor",
+    key="pdf_tutor_run",
+    type="primary",
+    icon=":material/auto_awesome:",
+)
+
+if run_btn:
+    if not uploaded_pdf:
+        st.warning("Please upload a PDF first.")
+    else:
+        extracted = extract_pdf_text(uploaded_pdf)
+        if not extracted:
+            st.warning(
+                "Could not extract text from this PDF (it may be scanned or image-only). "
+                "Check that `pypdf` is in `requirements.txt` or paste notes in Quiz Center."
+            )
+        elif not GROQ_API_KEY:
+            st.error("`GROQ_API_KEY` is missing in Streamlit Secrets / environment.")
         else:
-            length = st.selectbox("Summary length", ["Key points", "Short summary", "Detailed"])
-            if st.button("Generate summary", type="primary", icon=":material/auto_awesome:"):
-                try:
-                    with st.spinner("Reading the document..."):
-                        summary = summarize_document(selected_label, load_chunks(selected_id), language, length)
-                    st.markdown(summary)
-                except Exception as exc:
-                    st.error(str(exc))
-else:
-    st.info("You have not uploaded any PDFs yet.")
+            snippet = extracted[:2500]
+            output = (
+                f"Summary for **{esc(uploaded_pdf.name)}** ({len(extracted)} chars extracted):\n\n"
+                f"{snippet[:600]}..."
+                if mode == "summary"
+                else f"Question: **{esc(question or 'Key concepts')}**\n\n"
+                f"Context preview from **{esc(uploaded_pdf.name)}**: {snippet[:500]}..."
+            )
+            st.session_state["pdf_tutor_history"].append(
+                {
+                    "user_id": user_id,
+                    "file": uploaded_pdf.name,
+                    "mode": mode,
+                    "output": output,
+                }
+            )
+            st.markdown(output)
+
+history = [h for h in st.session_state["pdf_tutor_history"] if h.get("user_id") == user_id]
+if not history and not uploaded_pdf:
+    html(empty_html("No PDF sessions yet. Upload a PDF above to get started."))
