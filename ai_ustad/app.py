@@ -118,11 +118,3 @@ with right:
                    "AI answers and AI quiz generation need GROQ_API_KEY.")
     html('<div class="au-note">AI Ustad is an independent learning tool. It is not affiliated with ETEA, FPSC, '
          'KPPSC or any government department.</div>')
-    with st.expander("First-time setup"):
-        st.markdown("""
-1. Copy `.env.example` to `.env`.
-2. Add your Groq API key and set a strong administrator password.
-3. Run `pip install -r requirements.txt`.
-4. Start the app with `streamlit run app.py`.
-5. The first run creates the administrator account if `BOOTSTRAP_ADMIN_PASSWORD` is set.
-""")
