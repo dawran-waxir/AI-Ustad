@@ -99,6 +99,31 @@ div[data-testid="stHorizontalBlock"]:has(.st-topbar-marker) [data-testid="stPopo
     height: 14px !important;
 }
 
+/* Scoped fix: only shrink/align the highlighted top-right header controls */
+div[data-testid="stHorizontalBlock"]:has(.st-topbar-marker) > div:not(:first-child) [data-testid="stPopover"] > button,
+div[data-testid="stHorizontalBlock"]:has(.st-topbar-marker) > div:not(:first-child) button {
+    width: 34px !important;
+    min-width: 34px !important;
+    height: 34px !important;
+    min-height: 34px !important;
+    padding: 0 !important;
+    border-radius: 10px !important;
+    font-size: 0.78rem !important;
+    line-height: 1 !important;
+}
+
+div[data-testid="stHorizontalBlock"]:has(.st-topbar-marker) > div:last-child [data-testid="stPopover"] > button,
+div[data-testid="stHorizontalBlock"]:has(.st-topbar-marker) > div:last-child button {
+    width: auto !important;
+    min-width: 44px !important;
+    padding: 0 8px !important;
+}
+
+div[data-testid="stHorizontalBlock"]:has(.st-topbar-marker) > div:not(:first-child) svg {
+    width: 13px !important;
+    height: 13px !important;
+}
+
 /* Search input & syllabus textarea */
 div[data-testid="stTextInput"] input,
 div[data-testid="stTextArea"] textarea {
