@@ -19,6 +19,7 @@ def login_panel():
         found = authenticate(username, password)
         if found:
             st.session_state.user = found
+            st.session_state.pop("show_login_after_register", None)
             st.rerun()
         else:
             st.error("Incorrect username/password or inactive account.")
@@ -37,7 +38,9 @@ def register_panel():
         else:
             try:
                 create_user(username, password, email, "learner")
-                st.success("Account created. You can now sign in.")
+                # Switch to the sign-in form after successful registration.
+                st.session_state["show_login_after_register"] = True
+                st.rerun()
             except Exception as exc:
                 st.error(str(exc))
 
@@ -59,11 +62,18 @@ with right:
         else:
             html('<div class="au-auth-title">Start learning with AI Ustad</div>'
                  '<div class="au-auth-sub">Sign in or create a learner account.</div>')
-            tab1, tab2 = st.tabs(["Sign in", "Register"])
-            with tab1:
+            if st.session_state.get("show_login_after_register", False):
+                st.success("Account created successfully. Please sign in with your new account.")
                 login_panel()
-            with tab2:
-                register_panel()
+                if st.button("Create another account", key="back_to_register"):
+                    st.session_state["show_login_after_register"] = False
+                    st.rerun()
+            else:
+                tab1, tab2 = st.tabs(["Sign in", "Register"])
+                with tab1:
+                    login_panel()
+                with tab2:
+                    register_panel()
     if not GROQ_API_KEY:
         st.warning("Groq API key is not configured. Account, catalogue and saved-content features work; "
                    "AI answers and AI quiz generation need GROQ_API_KEY.")
