@@ -24,14 +24,96 @@ NAV_ITEMS = [
     ("Settings", "pages/7_Settings.py", ":material/settings:", None),
 ]
 
+RESPONSIVE_SHELL_CSS = """
+<style>
+  /* Keep topbar container cleanly bounded on all viewports */
+  [data-testid="stLayoutWrapper"]:has(.st-key-topbar),
+  .st-key-topbar {
+    max-width: 100%;
+    overflow-x: clip;
+  }
+
+  /* Prevent the 4-item topbar row from stacking vertically on mobile */
+  .st-key-topbar [data-testid="stHorizontalBlock"] {
+    flex-direction: row !important;
+    flex-wrap: nowrap !important;
+    align-items: center !important;
+    gap: 0.45rem !important;
+  }
+
+  .st-key-topbar [data-testid="stHorizontalBlock"] > [data-testid="stColumn"] {
+    min-width: 0 !important;
+  }
+
+  .st-key-topbar [data-testid="stHorizontalBlock"] > [data-testid="stColumn"]:first-child {
+    flex: 1 1 auto !important;
+    width: auto !important;
+  }
+
+  .st-key-topbar [data-testid="stHorizontalBlock"] > [data-testid="stColumn"]:not(:first-child) {
+    flex: 0 0 auto !important;
+    width: auto !important;
+  }
+
+  .st-key-topbar .stTextInput input {
+    min-width: 0 !important;
+    width: 100% !important;
+  }
+
+  /* Anchor notification badge inside the bell wrapper rather than drifting */
+  .st-key-bell_on,
+  .st-key-bell_off {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .st-key-bell_on [data-testid="stPopover"] > button,
+  .st-key-bell_off [data-testid="stPopover"] > button,
+  .st-key-topbar [data-testid="stPageLink"] > a,
+  .st-key-avatar [data-testid="stPopover"] > button {
+    min-width: 2.5rem !important;
+    width: 2.5rem !important;
+    height: 2.5rem !important;
+    padding: 0 !important;
+    white-space: nowrap !important;
+    flex-shrink: 0 !important;
+  }
+
+  @media (max-width: 768px) {
+    .block-container {
+      padding-top: 3.5rem !important;
+      padding-left: 0.85rem !important;
+      padding-right: 0.85rem !important;
+    }
+
+    .st-key-topbar [data-testid="stHorizontalBlock"] {
+      gap: 0.35rem !important;
+    }
+
+    .st-key-bell_on [data-testid="stPopover"] > button,
+    .st-key-bell_off [data-testid="stPopover"] > button,
+    .st-key-topbar [data-testid="stPageLink"] > a,
+    .st-key-avatar [data-testid="stPopover"] > button {
+      min-width: 2.25rem !important;
+      width: 2.25rem !important;
+      height: 2.25rem !important;
+    }
+  }
+</style>
+"""
+
 
 def html(markup):
     st.markdown(compact(markup), unsafe_allow_html=True)
 
 
 def inject_css():
-    css = CSS_PATH.read_text(encoding="utf-8")
-    st.markdown(f"<style>{css}</style>", unsafe_allow_html=True)
+    if CSS_PATH.exists():
+        css = CSS_PATH.read_text(encoding="utf-8")
+        st.markdown(f"<style>{css}</style>", unsafe_allow_html=True)
+    st.markdown(RESPONSIVE_SHELL_CSS, unsafe_allow_html=True)
 
 
 def page_header(title, subtitle=""):
@@ -91,12 +173,23 @@ def render_topbar(user):
         st.switch_page(DASHBOARD_PAGE)
 
 
+def _resolve_user():
+    user = current_user()
+    if user is None:
+        try:
+            from auth import restore_remembered_user
+            user = restore_remembered_user()
+        except Exception:
+            user = None
+    return user
+
+
 def setup_page(title, icon="📘", roles=None, topbar=True, require=True):
     """Configure the page, apply the theme, draw the shell and enforce sign-in / roles."""
     st.set_page_config(page_title=f"{title} · AI Ustad", page_icon=icon, layout="wide",
                        initial_sidebar_state="expanded")
     inject_css()
-    user = current_user()
+    user = _resolve_user()
     render_sidebar(user)
     if user is None and not require:
         return None
