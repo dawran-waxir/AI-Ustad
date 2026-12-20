@@ -1,181 +1,112 @@
+"""Shared AI Ustad shell: theme CSS, sidebar navigation, top bar and page setup."""
+from pathlib import Path
+
 import streamlit as st
 
-CUSTOM_CSS = r"""
-<style>
-:root {
-  --au-bg-0: #01040f;
-  --au-bg-1: #02081b;
-  --au-bg-2: #071944;
-  --au-card: rgba(7, 19, 47, 0.88);
-  --au-border: rgba(56, 189, 248, 0.28);
-  --au-text: #f3f7ff;
-  --au-muted: #9fb3d9;
-  --au-cyan: #38bdf8;
-  --au-blue: #1d75ff;
-}
+from auth import current_user
+from dashboard_service import recent_activities, time_ago
+from ui_art import brand_html, compact, esc
 
-/* Deep navy canvas (overrides default charcoal fallback) */
-.stApp,
-[data-testid="stAppViewContainer"] {
-  background: radial-gradient(circle at 18% 12%, #0a286e 0%, #02081b 48%, #01040f 100%) !important;
-  color: var(--au-text) !important;
-}
+CSS_PATH = Path(__file__).resolve().parent / "assets" / "theme.css"
+ADMIN_ROLES = ("admin", "super_admin", "reviewer")
+DASHBOARD_PAGE = "pages/0_Dashboard.py"
 
-header[data-testid="stHeader"] {
-  background: transparent !important;
-}
-
-/* Sidebar navy styling + clean spacing */
-[data-testid="stSidebar"] {
-  background: linear-gradient(180deg, #040d24 0%, #020817 100%) !important;
-  border-right: 1px solid rgba(56, 189, 248, 0.18) !important;
-}
-
-[data-testid="stSidebarNav"] a {
-  border-radius: 10px !important;
-  margin: 2px 6px !important;
-}
-
-[data-testid="stSidebarNav"] a[aria-current="page"] {
-  background: linear-gradient(90deg, #0b5cff, #1d4ed8) !important;
-  color: #ffffff !important;
-}
-
-/* Auth / glass panels */
-[data-testid="stForm"],
-[data-testid="stExpander"],
-.st-key-auth_card {
-  background: var(--au-card) !important;
-  border: 1px solid var(--au-border) !important;
-  border-radius: 18px !important;
-  box-shadow: 0 12px 32px rgba(2, 12, 40, 0.45) !important;
-}
-
-.au-auth-title {
-  font-size: 1.35rem;
-  font-weight: 700;
-  color: var(--au-text);
-  margin-bottom: 4px;
-}
-
-.au-auth-sub,
-.au-note {
-  color: var(--au-muted);
-  font-size: 0.9rem;
-}
-
-/* Primary buttons in AI Ustad blue/cyan instead of default red */
-.stButton > button[kind="primary"],
-.stFormSubmitButton > button[kind="primary"] {
-  background: linear-gradient(135deg, #1d75ff, #0ea5e9) !important;
-  border: none !important;
-  color: #ffffff !important;
-  font-weight: 600 !important;
-  border-radius: 10px !important;
-}
-
-.stTabs [aria-selected="true"] {
-  color: var(--au-cyan) !important;
-  border-bottom-color: var(--au-cyan) !important;
-}
-
-/* Hero & media safety on both desktop and mobile */
-.au-hero,
-.au-hero-brand,
-[data-testid="stImage"] img {
-  max-width: 100% !important;
-  height: auto !important;
-}
-
-.au-topbar-actions {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-shrink: 0;
-}
-
-.au-icon-pill {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 38px;
-  height: 38px;
-  padding: 0 10px;
-  border-radius: 11px;
-  background: rgba(10, 25, 61, 0.92);
-  border: 1px solid rgba(56, 189, 248, 0.28);
-  color: var(--au-text);
-  white-space: nowrap;
-  flex-shrink: 0;
-}
-
-.au-icon-pill .au-dot {
-  position: absolute;
-  top: 7px;
-  right: 7px;
-  width: 7px;
-  height: 7px;
-  border-radius: 999px;
-  background: #ff4d6d;
-}
-
-/* Mobile-first polish */
-@media (max-width: 768px) {
-  .block-container {
-    padding-top: 3.85rem !important;
-    padding-left: 0.9rem !important;
-    padding-right: 0.9rem !important;
-  }
-
-  /* Stack split columns (hero left, auth right) cleanly on phones */
-  [data-testid="stHorizontalBlock"] {
-    flex-wrap: wrap !important;
-    gap: 14px !important;
-  }
-
-  [data-testid="stHorizontalBlock"] > [data-testid="stColumn"] {
-    flex: 1 1 100% !important;
-    width: 100% !important;
-    min-width: 100% !important;
-  }
-
-  /* Keep utility icon pills on one horizontal row */
-  [data-testid="stHorizontalBlock"].au-topbar-row {
-    flex-wrap: nowrap !important;
-    gap: 8px !important;
-    align-items: center !important;
-  }
-
-  [data-testid="stHorizontalBlock"].au-topbar-row > [data-testid="stColumn"] {
-    flex: 0 1 auto !important;
-    width: auto !important;
-    min-width: 0 !important;
-  }
-
-  .au-hero-title {
-    font-size: 1.65rem !important;
-    line-height: 1.15 !important;
-  }
-}
-</style>
-"""
+# (label, page, material icon, only-for-roles)
+NAV_ITEMS = [
+    ("Home", "app.py", ":material/home:", None),
+    ("Dashboard", DASHBOARD_PAGE, ":material/dashboard:", None),
+    ("My Library", "pages/4_Resource_Library.py", ":material/local_library:", None),
+    ("AI Tools", "pages/2_PDF_Tutor.py", ":material/auto_awesome:", None),
+    ("Job Prep", "pages/1_Job_Preparation.py", ":material/work:", None),
+    ("Quizzes", "pages/3_Quiz_Center.py", ":material/quiz:", None),
+    ("Analytics", "pages/6_My_Progress.py", ":material/monitoring:", None),
+    ("Admin", "pages/5_Admin_Panel.py", ":material/admin_panel_settings:", ADMIN_ROLES),
+    ("Settings", "pages/7_Settings.py", ":material/settings:", None),
+]
 
 
-def html(markup: str):
-    st.markdown(markup, unsafe_allow_html=True)
+def html(markup):
+    st.markdown(compact(markup), unsafe_allow_html=True)
 
 
-def page_header(title: str, subtitle: str = ""):
-    st.title(title)
-    if subtitle:
-        st.caption(subtitle)
+def inject_css():
+    css = CSS_PATH.read_text(encoding="utf-8")
+    st.markdown(f"<style>{css}</style>", unsafe_allow_html=True)
 
 
-def setup_page(title: str, icon: str = "📘", require: bool = True):
-    st.set_page_config(page_title=f"AI Ustad · {title}", page_icon=icon, layout="wide")
-    html(CUSTOM_CSS)
+def page_header(title, subtitle=""):
+    sub = f'<p class="au-page-sub">{esc(subtitle)}</p>' if subtitle else ""
+    html(f'<h1 class="au-page-title">{esc(title)}</h1>{sub}')
 
-    from auth import current_user, require_login
 
-    return require_login() if require else current_user()
+def render_sidebar(user):
+    with st.sidebar:
+        html(brand_html())
+        for label, page, icon, roles in NAV_ITEMS:
+            if user is None and page != "app.py":
+                continue
+            if roles and (user is None or user["role"] not in roles):
+                continue
+            st.page_link(page, label=label, icon=icon)
+
+
+def _on_search():
+    if st.session_state.get("global_query", "").strip():
+        st.session_state["_goto_dashboard"] = True
+
+
+def _clear_search():
+    st.session_state["global_query"] = ""
+
+
+def render_topbar(user):
+    activities = recent_activities(user["id"], 3)
+    fresh = any(time_ago(a["when"]).endswith(("just now", "m ago", "h ago")) for a in activities)
+    with st.container(key="topbar"):
+        c_search, c_bell, c_gear, c_avatar = st.columns([8, .6, .6, .6], vertical_alignment="center")
+        with c_search:
+            st.text_input("Search", key="global_query", placeholder="Search anything...",
+                          label_visibility="collapsed", on_change=_on_search)
+        with c_bell:
+            with st.container(key="bell_on" if fresh else "bell_off"):
+                with st.popover(" ", icon=":material/notifications:"):
+                    st.markdown("**Recent updates**")
+                    if not activities:
+                        st.caption("You're all caught up.")
+                    for a in activities:
+                        st.markdown(f"**{a['title']}**  \n{a['detail']} · {time_ago(a['when'])}")
+        with c_gear:
+            st.page_link("pages/7_Settings.py", label=" ", icon=":material/settings:")
+        with c_avatar:
+            with st.container(key="avatar"):
+                with st.popover(user["username"][:1].upper() or "?"):
+                    st.markdown(f"**{user['username']}**")
+                    st.caption(f"Role: {user['role']}")
+                    st.page_link("pages/7_Settings.py", label="Settings", icon=":material/settings:")
+                    if st.button("Sign out", key="topbar_signout", icon=":material/logout:"):
+                        st.session_state.pop("user", None)
+                        st.session_state.pop("global_query", None)
+                        st.switch_page("app.py")
+    if st.session_state.pop("_goto_dashboard", False):
+        st.switch_page(DASHBOARD_PAGE)
+
+
+def setup_page(title, icon="📘", roles=None, topbar=True, require=True):
+    """Configure the page, apply the theme, draw the shell and enforce sign-in / roles."""
+    st.set_page_config(page_title=f"{title} · AI Ustad", page_icon=icon, layout="wide",
+                       initial_sidebar_state="expanded")
+    inject_css()
+    user = current_user()
+    render_sidebar(user)
+    if user is None and not require:
+        return None
+    if user is None:
+        st.warning("Please sign in from the Home page.")
+        st.page_link("app.py", label="Go to sign in", icon=":material/login:")
+        st.stop()
+    if roles and user["role"] not in roles:
+        st.error("You do not have permission to access this page.")
+        st.stop()
+    if topbar:
+        render_topbar(user)
+    return user
