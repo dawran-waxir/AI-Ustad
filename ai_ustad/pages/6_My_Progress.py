@@ -1,27 +1,66 @@
 import streamlit as st
-from theme import setup_page, page_header
-from database import get_db
-from quiz_service import get_attempt_history
+from theme import setup_page, html
+from ui_art import panel_title_html, empty_html, progress_html, esc
 
-user = setup_page("Analytics", "📈")
-page_header("My Learning Progress", "Your quiz history and scores over time.")
+user = setup_page("My Progress", "📈", require=True)
 
-attempts = get_attempt_history(user["id"])
+if not user or not isinstance(user, dict) or not user.get("id"):
+    st.warning("Please sign in on the Home page to view your progress.")
+    if st.button("Go to Home / Sign In", key="prog_go_home", type="primary"):
+        st.switch_page("app.py")
+    st.stop()
+
+user_id = user["id"]
+username = esc(user.get("username", "Learner"))
+
+html(panel_title_html(f"My Progress & Analytics · {username}"))
+st.caption("Track your quiz scores, study consistency, and subject readiness.")
+
+# Safe read from session state (swap with your DB query helper when ready)
+attempts = [
+    a for a in st.session_state.get("quiz_attempts", []) if a.get("user_id") == user_id
+]
+saved_quizzes = [
+    q for q in st.session_state.get("quiz_saved_sets", []) if q.get("user_id") == user_id
+]
+resources = [
+    r for r in st.session_state.get("resources_library", []) if r.get("user_id") == user_id
+]
+
+def parse_score_pct(score_str: str) -> int:
+    try:
+        got, total = str(score_str).split("/")
+        total_i = int(total.strip())
+        if total_i <= 0:
+            return 0
+        return round((int(got.strip()) / total_i) * 100)
+    except Exception:
+        return 0
+
+percentages = [parse_score_pct(a.get("score", "0/1")) for a in attempts]
+avg_score = round(sum(percentages) / len(percentages)) if percentages else 0
+
+m1, m2, m3 = st.columns(3)
+m1.metric("Completed Quizzes", len(attempts))
+m2.metric("Average Score", f"{avg_score}%" if attempts else "—")
+m3.metric("Saved Resources", len(resources))
+
+st.write("")
+bars = percentages[-7:] if percentages else [0, 0, 0, 0, 0, 0, 0]
+while len(bars) < 7:
+    bars.insert(0, 0)
+
+with st.container(key="panel_my_progress"):
+    html(panel_title_html("Recent Score Trend"))
+    html(progress_html(avg_score, bars))
+    if not attempts:
+        st.caption("Complete a quiz in Quiz Center and your score trend will appear here.")
+    else:
+        st.caption(f"Showing last {min(len(attempts), 7)} attempt(s) out of {len(attempts)} total.")
+
+st.write("")
+st.subheader("Attempt History")
 if not attempts:
-    st.info("Complete a quiz to see your progress here.")
+    html(empty_html("No completed quiz attempts yet."))
 else:
-    total_attempts = len(attempts)
-    average = sum(a["percentage"] for a in attempts) / total_attempts
-    best = max(a["percentage"] for a in attempts)
-    c1,c2,c3 = st.columns(3)
-    c1.metric("Quiz attempts", total_attempts)
-    c2.metric("Average score", f"{average:.1f}%")
-    c3.metric("Best score", f"{best:.1f}%")
-    st.subheader("Attempt history")
-    st.dataframe([{
-        "Quiz": a["quiz_title"], "Score": f"{a['score']}/{a['total']}",
-        "Percentage": f"{a['percentage']:.1f}%", "Submitted": a["submitted_at"]
-    } for a in attempts], use_container_width=True)
-    weak = [a["quiz_title"] for a in attempts if a["percentage"] < 60]
-    if weak:
-        st.warning("Consider revising the topics covered by these lower-scoring quizzes: " + ", ".join(weak))
+    for idx, a in enumerate(reversed(attempts
