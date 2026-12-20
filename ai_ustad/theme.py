@@ -142,20 +142,29 @@ def inject_modern_ui() -> None:
     st.markdown(UI_THEME_CSS, unsafe_allow_html=True)
 
 
+def html(content: str) -> None:
+    """Render raw HTML inside Streamlit."""
+    st.markdown(content, unsafe_allow_html=True)
+
+
 def setup_page(
-    page_title: str = "AI Ustad",
+    title: str = "AI Ustad",
+    icon: str = "📘",
+    require: bool = False,
     layout: str = "wide",
     initial_sidebar_state: str = "expanded",
-) -> None:
-    """Configure Streamlit page settings and inject the theme CSS."""
+):
+    """Configure Streamlit page, inject CSS, and return the logged-in user."""
     st.set_page_config(
-        page_title=page_title,
+        page_title=f"{title} — AI Ustad",
+        page_icon=icon,
         layout=layout,
         initial_sidebar_state=initial_sidebar_state,
     )
     inject_modern_ui()
 
-
-def html(content: str) -> None:
-    """Render raw HTML inside Streamlit."""
-    st.markdown(content, unsafe_allow_html=True)
+    user = st.session_state.get("user")
+    if require and not user:
+        st.warning("Please sign in to access this page.")
+        st.stop()
+    return user
