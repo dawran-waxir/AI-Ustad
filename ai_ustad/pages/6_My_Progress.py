@@ -16,18 +16,21 @@ username = esc(user.get("username", "Learner"))
 html(panel_title_html(f"My Progress & Analytics · {username}"))
 st.caption("Track your quiz scores, study consistency, and subject readiness.")
 
-# Safe read from session state (swap with your DB query helper when ready)
 attempts = [
-    a for a in st.session_state.get("quiz_attempts", []) if a.get("user_id") == user_id
+    a for a in st.session_state.get("quiz_attempts", [])
+    if a.get("user_id") == user_id
 ]
 saved_quizzes = [
-    q for q in st.session_state.get("quiz_saved_sets", []) if q.get("user_id") == user_id
+    q for q in st.session_state.get("quiz_saved_sets", [])
+    if q.get("user_id") == user_id
 ]
 resources = [
-    r for r in st.session_state.get("resources_library", []) if r.get("user_id") == user_id
+    r for r in st.session_state.get("resources_library", [])
+    if r.get("user_id") == user_id
 ]
 
-def parse_score_pct(score_str: str) -> int:
+
+def parse_score_pct(score_str):
     try:
         got, total = str(score_str).split("/")
         total_i = int(total.strip())
@@ -36,6 +39,7 @@ def parse_score_pct(score_str: str) -> int:
         return round((int(got.strip()) / total_i) * 100)
     except Exception:
         return 0
+
 
 percentages = [parse_score_pct(a.get("score", "0/1")) for a in attempts]
 avg_score = round(sum(percentages) / len(percentages)) if percentages else 0
@@ -56,11 +60,20 @@ with st.container(key="panel_my_progress"):
     if not attempts:
         st.caption("Complete a quiz in Quiz Center and your score trend will appear here.")
     else:
-        st.caption(f"Showing last {min(len(attempts), 7)} attempt(s) out of {len(attempts)} total.")
+        st.caption(
+            f"Showing last {min(len(attempts), 7)} attempt(s) out of {len(attempts)} total."
+        )
 
 st.write("")
 st.subheader("Attempt History")
 if not attempts:
     html(empty_html("No completed quiz attempts yet."))
 else:
-    for idx, a in enumerate(reversed(attempts
+    for idx, a in enumerate(reversed(attempts), start=1):
+        pct = parse_score_pct(a.get("score", "0/1"))
+        title_safe = esc(a.get("title", "Quiz"))
+        score_text = a.get("score", "0/0")
+        st.write(f"**{idx}. {title_safe}** — `{score_text}` ({pct}%)")
+
+if saved_quizzes:
+    st.caption(f"You also have {len(saved_quizzes)} saved quiz set(s) ready to practice.")
