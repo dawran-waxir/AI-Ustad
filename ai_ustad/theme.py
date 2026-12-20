@@ -31,7 +31,29 @@ def html(markup):
 
 def inject_css():
     css = CSS_PATH.read_text(encoding="utf-8")
-    st.markdown(f"<style>{css}</style>", unsafe_allow_html=True)
+    mobile_fix = """
+    [data-testid="stLayoutWrapper"] .st-key-topbar [data-testid="stHorizontalBlock"] {
+        flex-wrap: nowrap;
+        gap: 0.35rem;
+    }
+    [data-testid="stLayoutWrapper"] .st-key-topbar .st-key-avatar button,
+    [data-testid="stLayoutWrapper"] .st-key-topbar .st-key-avatar [data-testid="stPopover"] > button {
+        white-space: nowrap;
+        min-width: max-content;
+        padding-inline: 0.65rem;
+    }
+    @media (max-width: 640px) {
+        [data-testid="stLayoutWrapper"] .st-key-topbar [data-testid="stHorizontalBlock"] {
+            flex-wrap: wrap;
+            justify-content: flex-end;
+        }
+        [data-testid="stLayoutWrapper"] .st-key-topbar [data-testid="stColumn"]:first-child {
+            flex: 1 1 100%;
+            width: 100%;
+        }
+    }
+    """
+    st.markdown(f"<style>{css}\n{mobile_fix}</style>", unsafe_allow_html=True)
 
 
 def page_header(title, subtitle=""):
@@ -63,7 +85,7 @@ def render_topbar(user):
     activities = recent_activities(user["id"], 3)
     fresh = any(time_ago(a["when"]).endswith(("just now", "m ago", "h ago")) for a in activities)
     with st.container(key="topbar"):
-        c_search, c_bell, c_gear, c_avatar = st.columns([8, .6, .6, .6], vertical_alignment="center")
+        c_search, c_bell, c_gear, c_avatar = st.columns([6.6, 0.7, 0.7, 1.8], vertical_alignment="center")
         with c_search:
             st.text_input("Search", key="global_query", placeholder="Search anything...",
                           label_visibility="collapsed", on_change=_on_search)
@@ -79,7 +101,7 @@ def render_topbar(user):
             st.page_link("pages/7_Settings.py", label=" ", icon=":material/settings:")
         with c_avatar:
             with st.container(key="avatar"):
-                with st.popover(user["username"][:1].upper() or "?"):
+                with st.popover("Profile", icon=":material/account_circle:"):
                     st.markdown(f"**{user['username']}**")
                     st.caption(f"Role: {user['role']}")
                     st.page_link("pages/7_Settings.py", label="Settings", icon=":material/settings:")
