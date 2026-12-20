@@ -82,10 +82,26 @@ RESPONSIVE_SHELL_CSS = """
   }
 
   @media (max-width: 768px) {
+    /* Slim header strip so the toggle does not leave a tall blank band */
+    header[data-testid="stHeader"] {
+      height: 3.1rem !important;
+      min-height: 3.1rem !important;
+    }
+
+    [data-testid="stSidebarCollapsedControl"] {
+      top: 0.45rem !important;
+      left: 0.65rem !important;
+      z-index: 50 !important;
+    }
+
     .block-container {
-      padding-top: 3.5rem !important;
+      padding-top: 0.65rem !important;
       padding-left: 0.85rem !important;
       padding-right: 0.85rem !important;
+    }
+
+    .st-key-topbar {
+      padding-left: 2.55rem !important;
     }
 
     .st-key-topbar [data-testid="stHorizontalBlock"] {
