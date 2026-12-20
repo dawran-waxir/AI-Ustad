@@ -1,38 +1,72 @@
 import streamlit as st
-from config import GROQ_API_KEY, GROQ_MODEL
-from database import get_db
-from theme import setup_page, page_header
+from theme import setup_page, html
+from ui_art import panel_title_html, esc
 
-user = setup_page("Settings", "⚙️")
-page_header("Settings", "Your account and learning preferences.")
+user = setup_page("Settings", "⚙️", require=True)
 
-LANGUAGES = ["English", "Urdu", "Pashto"]
+if not user or not isinstance(user, dict) or not user.get("id"):
+    st.warning("Please sign in on the Home page to access Settings.")
+    if st.button("Go to Home / Sign In", key="settings_go_home", type="primary"):
+        st.switch_page("app.py")
+    st.stop()
 
-with st.container(key="panel_account"):
-    st.markdown("**Account**")
-    st.write(f"Username: `{user['username']}`")
-    st.write(f"Role: `{user['role']}`")
-    if user.get("email"):
-        st.write(f"Email: `{user['email']}`")
+user_id = user["id"]
+username = esc(user.get("username", "Learner"))
+email = esc(user.get("email", "Not provided"))
+role = esc(str(user.get("role", "Student")).title())
 
-with st.container(key="panel_prefs"):
-    st.markdown("**Learning preferences**")
-    current = user.get("preferred_language") or "English"
-    language = st.selectbox("Preferred language", LANGUAGES,
-                            index=LANGUAGES.index(current) if current in LANGUAGES else 0)
-    if st.button("Save preferences", type="primary", icon=":material/save:"):
-        with get_db() as conn:
-            conn.execute("UPDATE users SET preferred_language=? WHERE id=?", (language, user["id"]))
-        st.session_state.user = {**user, "preferred_language": language}
-        st.success("Preferences saved.")
+html(panel_title_html(f"Settings · {username}"))
+st.caption("Manage your profile preferences, default language, and session controls.")
 
-with st.container(key="panel_system"):
-    st.markdown("**AI service**")
-    if GROQ_API_KEY:
-        st.write(f"Groq is configured · model `{GROQ_MODEL}`")
-    else:
-        st.warning("GROQ_API_KEY is not set. AI answers, summaries and quiz generation are disabled.")
+st.session_state.setdefault("user_preferences", {})
+prefs = st.session_state["user_preferences"].setdefault(
+    user_id,
+    {
+        "default_language": "English",
+        "default_class": "KPK Class 9–10",
+        "default_difficulty": "Mixed",
+        "compact_mobile": True,
+        "email_alerts": False,
+    },
+)
 
-if st.button("Sign out", icon=":material/logout:"):
-    st.session_state.pop("user", None)
-    st.switch_page("app.py")
+tab_profile, tab_prefs, tab_session = st.tabs(["Profile", "Preferences", "Session"])
+
+with tab_profile:
+    st.subheader("Account Information")
+    c1, c2 = st.columns(2)
+    with c1:
+        st.text_input("Username", value=username, disabled=True, key="set_username")
+        st.text_input("Role", value=role, disabled=True, key="set_role")
+    with c2:
+        st.text_input("Email", value=email, disabled=True, key="set_email")
+
+with tab_prefs:
+    st.subheader("Learning Defaults")
+    with st.form("settings_prefs_form"):
+        lang_options = ["English", "Urdu", "Pashto"]
+        class_options = ["KPK Class 9–10", "KPK Class 5–8", "Testing Agency / Entry Test"]
+        diff_options = ["Mixed", "Easy", "Medium", "Hard"]
+
+        default_lang = st.selectbox(
+            "Default Language",
+            lang_options,
+            index=lang_options.index(prefs["default_language"])
+            if prefs["default_language"] in lang_options
+            else 0,
+        )
+        default_class = st.selectbox(
+            "Default Class / Track",
+            class_options,
+            index=class_options.index(prefs["default_class"])
+            if prefs["default_class"] in class_options
+            else 0,
+        )
+        default_diff = st.selectbox(
+            "Default Quiz Difficulty",
+            diff_options,
+            index=diff_options.index(prefs["default_difficulty"])
+            if prefs["default_difficulty"] in diff_options
+            else 0,
+        )
+        compact_mobile = st.toggle(
