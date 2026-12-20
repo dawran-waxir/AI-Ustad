@@ -1,92 +1,41 @@
 import streamlit as st
-from theme import setup_page, html
-from ui_art import panel_title_html, empty_html, esc
+from pathlib import Path
+from theme import setup_page, page_header
+from database import get_db
 
-user = setup_page("Resources Library", "📚", require=True)
+user = setup_page("My Library", "📚")
+page_header("Past Papers and Preparation Resource Library", "Only published resources are shown to learners. Official status must be verified by an authorised reviewer.")
 
-if not user or not isinstance(user, dict) or not user.get("id"):
-    st.warning("Please sign in on the Home page to access your Resources Library.")
-    if st.button("Go to Home / Sign In", key="lib_go_home", type="primary"):
-        st.switch_page("app.py")
-    st.stop()
+with get_db() as conn:
+    rows = conn.execute("""
+      SELECT * FROM resources WHERE review_status='Published' AND visibility='Public'
+      ORDER BY created_at DESC
+    """).fetchall()
 
-user_id = user["id"]
-username = esc(user.get("username", "Learner"))
+types = sorted({r["resource_type"] for r in rows})
+agencies = sorted({r["agency"] for r in rows if r["agency"]})
+col1,col2 = st.columns(2)
+with col1:
+    type_filter = st.selectbox("Resource type", ["All"] + types)
+with col2:
+    agency_filter = st.selectbox("Agency", ["All"] + agencies)
 
-html(panel_title_html(f"Resources Library · {username}"))
-st.caption("Organize KPK syllabus notes, PDFs, reference links, and study bookmarks.")
-
-st.session_state.setdefault("resources_library", [])
-
-with st.form("add_resource_form", clear_on_submit=True):
-    c1, c2 = st.columns([2, 1])
-    with c1:
-        title = st.text_input("Resource title", placeholder="e.g., KPK Class 10 Physics — Chapter 4 Notes")
-    with c2:
-        category = st.selectbox(
-            "Category",
-            ["Notes", "PDF", "Syllabus", "Link / Reference"],
-            key="lib_category",
-        )
-    url_or_ref = st.text_input(
-        "Link or file reference (optional)",
-        placeholder="https://... or filename.pdf",
-    )
-    summary = st.text_area(
-        "Key takeaways / tags",
-        placeholder="Short summary, board/class tags, or exam topics...",
-        height=110,
-    )
-    submitted = st.form_submit_button("Save to Library", type="primary")
-
-if submitted:
-    if not title.strip():
-        st.warning("Please enter a resource title.")
-    else:
-        st.session_state["resources_library"].append(
-            {
-                "id": f"res_{len(st.session_state['resources_library']) + 1}",
-                "user_id": user_id,
-                "title": title.strip(),
-                "category": category,
-                "ref": url_or_ref.strip(),
-                "summary": summary.strip(),
-            }
-        )
-        st.success("Resource saved to your library.")
-
-user_items = [r for r in st.session_state["resources_library"] if r.get("user_id") == user_id]
-
-f1, f2 = st.columns([2, 1])
-with f1:
-    search_term = st.text_input("Filter library", placeholder="Search title, tags, or notes...", key="lib_filter")
-with f2:
-    filter_cat = st.selectbox(
-        "Filter by category",
-        ["All", "Notes", "PDF", "Syllabus", "Link / Reference"],
-        key="lib_filter_cat",
-    )
-
-filtered = [
-    r
-    for r in user_items
-    if (filter_cat == "All" or r["category"] == filter_cat)
-    and (
-        not search_term.strip()
-        or search_term.strip().lower() in f"{r['title']} {r['summary']} {r['ref']}".lower()
-    )
-]
-
+filtered = [r for r in rows
+            if (type_filter == "All" or r["resource_type"] == type_filter)
+            and (agency_filter == "All" or r["agency"] == agency_filter)]
 if not filtered:
-    html(empty_html("No matching resources yet. Add a note, PDF reference, or link above."))
-else:
-    for item in reversed(filtered):
-        with st.expander(f"[{item['category']}] {item['title']}"):
-            if item["ref"]:
-                st.write(f"**Reference:** {item['ref']}")
-            st.write(item["summary"] or "No summary added.")
-            if st.button("Remove", key=f"del_{item['id']}"):
-                st.session_state["resources_library"] = [
-                    r for r in st.session_state["resources_library"] if r["id"] != item["id"]
-                ]
-                st.rerun()
+    st.info("No published resources match these filters yet. Administrators can add ETEA papers, other past papers, guides, books, notes and syllabi.")
+for r in filtered:
+    with st.container(border=True):
+        st.subheader(r["title"])
+        st.write(f"**Type:** {r['resource_type']} · **Agency:** {r['agency'] or 'Not specified'} · **Year/edition:** {r['year'] or r['edition'] or 'Not specified'}")
+        st.write(f"**Post:** {r['post_title'] or 'General'} · **Subject:** {r['subject'] or 'Not specified'} · **Language:** {r['language']}")
+        st.caption(f"Source status: {r['source_status']} · Permission: {r['permission_status']}")
+        if r["description"]:
+            st.write(r["description"])
+        if r["file_path"] and Path(r["file_path"]).is_file():
+            with open(r["file_path"], "rb") as f:
+                st.download_button("Download resource", f.read(), file_name=Path(r["file_path"]).name,
+                                   key=f"download_{r['id']}")
+        elif r["source_url"]:
+            st.link_button("Open source", r["source_url"])
