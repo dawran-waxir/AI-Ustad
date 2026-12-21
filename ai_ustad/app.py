@@ -58,6 +58,9 @@ def forgot_panel():
             result = request_password_reset(who)
             if result and result != "sent":
                 st.session_state.demo_code = result
+                st.session_state.reset_stage = 2
+                st.session_state.reset_who = who.strip()
+                st.rerun()
             else:
                 st.session_state.reset_stage = 2
                 st.session_state.reset_who = who.strip()
