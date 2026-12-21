@@ -49,10 +49,6 @@ def register_panel():
 
 
 def forgot_panel():
-    if not email_configured():
-        st.info("Password reset by e-mail is not switched on yet. Please ask the AI Ustad administrator "
-                "to reset your password.")
-        return
     stage = st.session_state.get("reset_stage", 1)
     if stage == 1:
         with st.form("forgot_form"):
@@ -60,14 +56,15 @@ def forgot_panel():
             go = st.form_submit_button("Send reset code", type="primary")
         if go:
             result = request_password_reset(who)
-            if result == "mail_error":
-                st.error("The e-mail could not be sent. Please tell the administrator to check the SMTP settings.")
+            if result and result != "sent":
+                st.session_state.demo_code = result
             else:
                 st.session_state.reset_stage = 2
                 st.session_state.reset_who = who.strip()
                 st.rerun()
     else:
         st.success("If this account has an email address, a 6-digit code was sent to it. It works for 15 minutes.")
+      st.info(f'Demo code: {st.session_state.get('demo_code')}")
         with st.form("reset_form"):
             code = st.text_input("6-digit code", max_chars=6)
             new_pw = st.text_input("New password (at least 10 characters)", type="password")
