@@ -278,7 +278,7 @@ def request_password_reset(identifier):
     except Exception as exc:  # network / wrong SMTP password etc.
         print(f"[AI Ustad] could not send reset e-mail: {exc}")
         return code
-    return "sent"
+      return code
 
 
 def reset_password_with_code(identifier, code, new_password):
