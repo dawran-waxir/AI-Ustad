@@ -64,7 +64,7 @@ def forgot_panel():
                 st.rerun()
     else:
         st.success("If this account has an email address, a 6-digit code was sent to it. It works for 15 minutes.")
-      st.info(f'Demo code: {st.session_state.get('demo_code')}")
+        st.info(f'Demo code: {st.session_state.get('demo_code')}")
         with st.form("reset_form"):
             code = st.text_input("6-digit code", max_chars=6)
             new_pw = st.text_input("New password (at least 10 characters)", type="password")
