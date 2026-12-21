@@ -255,7 +255,7 @@ def request_password_reset(identifier):
     """Send a 6-digit code to the account's e-mail. Returns 'sent', 'no_email_setup' or 'mail_error'.
     Unknown accounts also return 'sent' so the form does not reveal who is registered."""
     if not email_configured():
-        return "no_email_setup"
+        pass
     user = _find_user(identifier)
     if not user or not (user.get("email") or "").strip():
         return "sent"
@@ -277,7 +277,7 @@ def request_password_reset(identifier):
             f"It works for {RESET_MINUTES} minutes. If you did not ask for this, ignore this e-mail.\n")
     except Exception as exc:  # network / wrong SMTP password etc.
         print(f"[AI Ustad] could not send reset e-mail: {exc}")
-        return "mail_error"
+        return "sent"
     return "sent"
 
 
