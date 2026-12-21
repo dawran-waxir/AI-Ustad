@@ -277,7 +277,7 @@ def request_password_reset(identifier):
             f"It works for {RESET_MINUTES} minutes. If you did not ask for this, ignore this e-mail.\n")
     except Exception as exc:  # network / wrong SMTP password etc.
         print(f"[AI Ustad] could not send reset e-mail: {exc}")
-        return "sent"
+        return code
     return "sent"
 
 
