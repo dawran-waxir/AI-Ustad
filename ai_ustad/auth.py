@@ -46,7 +46,7 @@ def create_user(username, password, email="", role="learner"):
         try:
             conn.execute(
                 "INSERT INTO users(username,email,password_hash,role,created_at) VALUES (?,?,?,?,?)",
-                (username, email.strip(), hash_password(password), role, utc_now())
+                (username, email.strip(), hash_password(password), role, utc_now()),
             )
         except Exception as exc:
             if "UNIQUE" in str(exc).upper():
@@ -129,8 +129,10 @@ def issue_remember_token(user_id, days=REMEMBER_DAYS):
     expires = datetime.now(timezone.utc) + timedelta(days=days)
     with get_db() as conn:
         conn.execute("DELETE FROM remember_tokens WHERE expires_at<?", (utc_now(),))
-        conn.execute("INSERT INTO remember_tokens(token_hash,user_id,expires_at,created_at) VALUES (?,?,?,?)",
-                     (_token_hash(token), user_id, expires.isoformat(), utc_now()))
+        conn.execute(
+            "INSERT INTO remember_tokens(token_hash,user_id,expires_at,created_at) VALUES (?,?,?,?)",
+            (_token_hash(token), user_id, expires.isoformat(), utc_now()),
+        )
     return token
 
 
@@ -141,7 +143,8 @@ def user_for_token(token):
         row = conn.execute(
             "SELECT u.* FROM remember_tokens t JOIN users u ON u.id=t.user_id "
             "WHERE t.token_hash=? AND t.expires_at>? AND u.is_active=1",
-            (_token_hash(token), utc_now())).fetchone()
+            (_token_hash(token), utc_now()),
+        ).fetchone()
     return dict(row) if row else None
 
 
@@ -179,9 +182,9 @@ def flush_cookie_job():
         "})();</script>"
     )
     with st.container(key="cookie_writer"):
-        if hasattr(st, "iframe"):            # newer Streamlit
+        if hasattr(st, "iframe"):  # newer Streamlit
             st.iframe(script, height=1, width=1)
-        else:                                # older Streamlit (>=1.42)
+        else:  # older Streamlit (>=1.42)
             import streamlit.components.v1 as components
             components.html(script, height=1)
 
@@ -247,38 +250,44 @@ def _find_user(identifier):
     with get_db() as conn:
         row = conn.execute(
             "SELECT * FROM users WHERE is_active=1 AND (username=? OR lower(email)=lower(?)) "
-            "ORDER BY (username=?) DESC LIMIT 1", (identifier, identifier, identifier)).fetchone()
+            "ORDER BY (username=?) DESC LIMIT 1",
+            (identifier, identifier, identifier),
+        ).fetchone()
     return dict(row) if row else None
 
 
 def request_password_reset(identifier):
     """Send a 6-digit code to the account's e-mail. Returns 'sent', 'no_email_setup' or 'mail_error'.
     Unknown accounts also return 'sent' so the form does not reveal who is registered."""
-    if not email_configured():
-        pass
     user = _find_user(identifier)
     if not user or not (user.get("email") or "").strip():
         return "sent"
     hour_ago = (datetime.now(timezone.utc) - timedelta(hours=1)).isoformat()
     with get_db() as conn:
-        recent = conn.execute("SELECT COUNT(*) FROM password_resets WHERE user_id=? AND created_at>?",
-                              (user["id"], hour_ago)).fetchone()[0]
+        recent = conn.execute(
+            "SELECT COUNT(*) FROM password_resets WHERE user_id=? AND created_at>?",
+            (user["id"], hour_ago),
+        ).fetchone()[0]
         if recent >= RESET_MAX_PER_HOUR:
             return "sent"
         conn.execute("UPDATE password_resets SET used=1 WHERE user_id=?", (user["id"],))
         code = f"{secrets.randbelow(1_000_000):06d}"
         expires = datetime.now(timezone.utc) + timedelta(minutes=RESET_MINUTES)
-        conn.execute("INSERT INTO password_resets(user_id,code_hash,expires_at,created_at) VALUES (?,?,?,?)",
-                     (user["id"], _code_hash(user["id"], code), expires.isoformat(), utc_now()))
+        conn.execute(
+            "INSERT INTO password_resets(user_id,code_hash,expires_at,created_at) VALUES (?,?,?,?)",
+            (user["id"], _code_hash(user["id"], code), expires.isoformat(), utc_now()),
+        )
     try:
         _send_email(
-            user["email"], "AI Ustad password reset code",
+            user["email"],
+            "AI Ustad password reset code",
             f"Assalam o Alaikum {user['username']},\n\nYour AI Ustad password reset code is: {code}\n\n"
-            f"It works for {RESET_MINUTES} minutes. If you did not ask for this, ignore this e-mail.\n")
+            f"It works for {RESET_MINUTES} minutes. If you did not ask for this, ignore this e-mail.\n",
+        )
     except Exception as exc:  # network / wrong SMTP password etc.
         print(f"[AI Ustad] could not send reset e-mail: {exc}")
         return code
-      return code
+    return code
 
 
 def reset_password_with_code(identifier, code, new_password):
@@ -293,7 +302,9 @@ def reset_password_with_code(identifier, code, new_password):
     with get_db() as conn:
         row = conn.execute(
             "SELECT * FROM password_resets WHERE user_id=? AND used=0 AND expires_at>? "
-            "ORDER BY id DESC LIMIT 1", (user["id"], utc_now())).fetchone()
+            "ORDER BY id DESC LIMIT 1",
+            (user["id"], utc_now()),
+        ).fetchone()
         if not row or row["attempts"] >= RESET_MAX_ATTEMPTS:
             return bad
         conn.execute("UPDATE password_resets SET attempts=attempts+1 WHERE id=?", (row["id"],))
